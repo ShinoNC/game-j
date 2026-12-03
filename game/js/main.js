@@ -1,8 +1,8 @@
 // main.js — boot, game loop, input wiring for Leviathan's Wake.
 import {freshState, BUILDINGS} from './state.js';
-import {tick, tryBuild, demolish, assignStaff, setJob, steerTo, log, foodTotal} from './sim.js';
+import {tick, tryBuild, demolish, assignStaff, setJob, steerTo, log, foodTotal, tryUpgrade, applyLaw} from './sim.js';
 import {draw, plotAt} from './render.js';
-import {buildMenu, refreshBuildMenu, refreshHud, refreshSide, showModal, steerModal} from './ui.js';
+import {buildMenu, refreshBuildMenu, refreshHud, refreshSide, showModal, steerModal, lawModal} from './ui.js';
 import {saveGame, loadGame, hasSave} from './save.js';
 import {blip, chord, alarm, setMuted, isMuted} from './audio.js';
 import {runSelfTests} from './selftest.js';
@@ -34,7 +34,7 @@ if(!hasSave()) document.getElementById('btnContinue').disabled=true;
 buildMenu(type=>{ selType=type; blip(700); if(selPlot>=0) doBuild(); });
 function doBuild(){
   if(selPlot<0||!selType) return;
-  if(tryBuild(S,selPlot,selType)){ blip(880,.12); chord(); } else { blip(180,.15,'square'); }
+  if(tryBuild(S,selPlot,selType)){ blip(880,.12); chord(); S.stats.builds=(S.stats.builds||0)+1; if((S.tut||0)===0) S.tut=1; } else { blip(180,.15,'square'); }
 }
 
 cv.addEventListener('click',e=>{
@@ -55,7 +55,8 @@ addEventListener('keydown',e=>{
 });
 
 const cb={
-  staff:d=>{ assignStaff(S,selPlot,d); blip(650,.05); },
+  staff:d=>{ assignStaff(S,selPlot,d); blip(650,.05); if(d>0&&(S.tut||0)===1) S.tut=2; if(d>0&&(S.tut||0)===2&&S.plots[selPlot]&&S.plots[selPlot].building==='trough') S.tut=3; },
+  upgrade:()=>{ if(tryUpgrade(S,selPlot)){ chord(); S.stats.builds=(S.stats.builds||0)+1; } else blip(180,.15,'square'); },
   demolish:()=>{ demolish(S,selPlot); blip(300,.1); },
   harvest:(k,d)=>{ S.harvestAssign[k]=Math.max(0,Math.min(6,(S.harvestAssign[k]||0)+d)); blip(650,.05); },
   job:(id,job)=>{ setJob(S,id,job); blip(650,.05); },
@@ -89,6 +90,7 @@ function frame(now){
     uiT+=dt;
     if(uiT>0.25){ uiT=0; refreshHud(S); refreshBuildMenu(S,selType); refreshSide(S,selPlot,cb); }
     if(S.event && S.event.type==='steer' && !S._steerShown){ S._steerShown=true; steerModal(S,(idx,pay)=>{ S._steerShown=false; steerTo(S,idx,pay); }); }
+    if(S.lawChoice && !S._lawShown){ S._lawShown=true; S.paused=true; lawModal(S,law=>{ S._lawShown=false; applyLaw(S,law); }); }
     if(S.over && !S._overShown){ S._overShown=true; alarm();
       showModal('🌊 THE WAKE ENDS', `<div class="big">The colony lasted ${S.day} days across ${S.stats.biomes+1} biomes.</div><p>Harvested ${Math.floor(S.stats.harvested)} · Produced ${Math.floor(S.stats.produced)} · Storms ${S.stats.storms} · Dives ${S.stats.dives||0}</p>`,
         [['NEW MIGRATION',()=>location.reload()]]); }

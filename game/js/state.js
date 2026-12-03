@@ -46,6 +46,25 @@ export const BIOMES = [
 
 export const NAMES = ['Mara','Jonah','Sable','Petra','Ilya','Noor','Cas','Wren','Tomas','Asha','Bruno','Lina','Emeka','Ruth','Silas','Odette','Kofi','Mira','Hale','Ines'];
 export const JOBS = ['Harvester','Builder','Cook','Smith','Guard','Tender'];
+export const TRAITS = [
+  {name:'Strong Arms', job:'Harvester', mul:1.35, desc:'Harvests +35%'},
+  {name:'Deft Hands',  job:'Builder',   mul:1.35, desc:'Builds & works +35%'},
+  {name:'Sea Cook',    job:'Cook',      mul:1.35, desc:'Cooks +35%'},
+  {name:'Keen Smith',  job:'Smith',     mul:1.35, desc:'Forges +35%'},
+  {name:'Sharp Eye',   job:'Guard',     mul:1.35, desc:'Guards +35%'},
+  {name:'Gentle Soul', job:'Tender',    mul:1.35, desc:'Tends +35%'},
+  {name:'Hardy',       job:null,        mul:1,    desc:'Needs decay 30% slower'},
+  {name:'Cheerful',    job:null,        mul:1,    desc:'Mood +15, crew mood +3'},
+];
+export const LAWS = [
+  {id:'openNets',  name:'Open Nets',    desc:'Harvest +25%, but the host loses 4 health/day.'},
+  {id:'closedNets',name:'Closed Nets',  desc:'Harvest −10%, armor regrows 3× faster.'},
+  {id:'fullBellies',name:'Full Bellies',desc:'Crew eats 25% more, works 20% faster.'},
+  {id:'thinRations',name:'Thin Rations',desc:'Crew eats 30% less, mood −10.'},
+  {id:'shellTax',  name:'Shell Tax',    desc:'+2 Shell Plate/day, barnacle harvest −30%.'},
+  {id:'feastDay',  name:'Feast Day',    desc:'Every 4th day: +10 host health, −15 food.'},
+];
+export const FINAL_SEA = 'The Calm Beyond';
 
 export function mulberry32(seed){let a=seed>>>0;return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
 
@@ -55,7 +74,7 @@ export function freshState(seed){
   for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++) plots.push({c,r,unlocked:false,building:null,progress:0,staff:[]});
   for(let i=0;i<START_PLOTS;i++) plots[i].unlocked = true;
   const colonists = [];
-  for(let i=0;i<6;i++) colonists.push({id:i,name:NAMES[i],job:'Harvester',x:0.15+i*0.08,y:0,tx:0.15+i*0.08,food:80,water:80,warmth:70,rest:80,mood:70,sick:0,task:'idle',carry:null});
+  for(let i=0;i<6;i++) colonists.push({id:i,name:NAMES[i],job:'Harvester',trait:i%TRAITS.length,skill:1,xp:0,x:0.15+i*0.08,y:0,tx:0.15+i*0.08,food:80,water:80,warmth:70,rest:80,mood:70,sick:0,task:'idle',carry:null});
   const res = {}; RES.forEach(k=>res[k]=0);
   Object.assign(res,{krill:20,kelp:14,barnacle:6,thatch:8,rope:4,water:30,driedKrill:6});
   return {
@@ -68,6 +87,9 @@ export function freshState(seed){
     harvestAssign:{krill:2,kelp:2,barnacle:1},
     feed:[], event:null, parasite:null, stormWarn:0,
     hooks:{depthCharge:0, song:0},
+    laws:[], lawChoice:null, visited:[0], won:false,
+    schoolT:0, wreckT:0, bigStormWarn:0,
+    goal:null, goalDay:0, tut:0, fx:[],
     stats:{harvested:0,produced:0,biomes:0,storms:0,skiffs:0,parasites:0},
     summary:null, over:false, daily:false,
   };
