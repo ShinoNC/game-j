@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leviathan's Wake — a colony on a living island</title>
+<style>
+  html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#06222e;font-family:Georgia,'Times New Roman',serif;color:#f4ecd8;}
+  #wrap{position:fixed;inset:0;}
+  canvas{display:block;width:100%;height:100%;}
+  .panel{background:rgba(6,34,46,.92);border:2px solid #c9a86a;border-radius:10px;padding:10px 12px;box-shadow:0 4px 18px rgba(0,0,0,.5);}
+  button{background:#0d3d52;color:#f4ecd8;border:2px solid #c9a86a;border-radius:8px;padding:7px 12px;font-family:inherit;font-weight:700;cursor:pointer;font-size:14px;}
+  button:hover{background:#155a78;} button:disabled{opacity:.45;cursor:default;}
+  button.sel{background:#c9a86a;color:#06222e;}
+  #hud{position:absolute;top:0;left:0;right:0;display:flex;gap:8px;align-items:flex-start;padding:8px;pointer-events:none;}
+  #hud>*{pointer-events:auto;}
+  #resbar{flex:1;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:15px;font-weight:700;}
+  #resbar span b{color:#ffd98a;}
+  #warn{position:absolute;top:64px;left:50%;transform:translateX(-50%);background:#7a1f1f;border:2px solid #ffb3a0;color:#fff;padding:6px 14px;border-radius:8px;font-weight:700;font-size:16px;display:none;}
+  #buildmenu{position:absolute;left:8px;right:324px;bottom:8px;}
+  #buildmenu h3{margin:0 0 4px;font-size:14px;color:#ffd98a;}
+  .brow{display:flex;gap:4px;flex-wrap:wrap;}
+  .brow button{font-size:12px;padding:4px 6px;text-align:left;}
+  .brow small{display:block;font-weight:400;font-size:10px;color:#cfe3d8;}
+  #side{position:absolute;right:8px;top:64px;width:250px;font-size:13px;}
+  #side h3{margin:0 0 6px;color:#ffd98a;font-size:15px;}
+  .crow{display:flex;justify-content:space-between;align-items:center;padding:2px 0;border-bottom:1px solid rgba(201,168,106,.25);}
+  .crow button{padding:2px 7px;font-size:12px;}
+  #feed{position:absolute;right:8px;bottom:8px;width:300px;max-height:150px;overflow:hidden;font-size:12px;}
+  #feed div{padding:1px 0;border-bottom:1px dotted rgba(201,168,106,.3);}
+  #title{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:linear-gradient(180deg,rgba(4,26,36,.55),rgba(4,26,36,.88));text-align:center;}
+  #title h1{font-size:64px;margin:0;color:#ffd98a;text-shadow:3px 3px 0 #06222e;letter-spacing:2px;}
+  #title p{font-size:18px;max-width:640px;line-height:1.45;}
+  #title .nums{font-size:17px;font-weight:700;color:#9fe8d8;margin:10px 0 18px;}
+  #modal{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(3,18,26,.6);}
+  #modal .panel{max-width:560px;text-align:center;}
+  #modal h2{color:#ffd98a;margin:0 0 8px;}
+  .big{font-size:20px;font-weight:700;}
+  #speed button{padding:4px 9px;}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="cv"></canvas>
+  <div id="hud">
+    <div class="panel" id="resbar"></div>
+    <div class="panel" id="speed">
+      <button data-sp="0">⏸</button><button data-sp="1">×1</button><button data-sp="2">×2</button><button data-sp="4">×4</button>
+    </div>
+  </div>
+  <div id="warn"></div>
+  <div class="panel" id="buildmenu"><h3>BUILD — click a plot on the back</h3><div class="brow" id="buildbtns"></div></div>
+  <div class="panel" id="side"><h3 id="sideTitle">COLONY</h3><div id="sideBody"></div></div>
+  <div class="panel" id="feed"></div>
+  <div id="title">
+    <h1>LEVIATHAN'S WAKE</h1>
+    <p>Your colony rides a living island. Harvest the sea, feed your crew — and feed the beast beneath you. A healthy Leviathan grows new land. A starved one dives.</p>
+    <div class="nums">12 BUILDINGS · 6 JOBS · 7 BIOMES · 3-TIER PRODUCTION CHAINS</div>
+    <div><button id="btnNew">NEW MIGRATION</button> <button id="btnContinue">CONTINUE</button> <button id="btnDaily">DAILY MIGRATION</button></div>
+    <p style="font-size:14px">Mouse: build &amp; assign · Space: pause · 1/2/4: speed · M: mute</p>
+  </div>
+  <div id="modal"><div class="panel"><h2 id="mTitle"></h2><div id="mBody"></div><div id="mBtns" style="margin-top:10px"></div></div></div>
+</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
