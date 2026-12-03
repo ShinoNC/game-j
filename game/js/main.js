@@ -1,5 +1,5 @@
 // main.js — boot, game loop, input wiring for Leviathan's Wake.
-import {freshState, BUILDINGS, HOOKS_AFTER, scoreOf} from './state.js';
+import {freshState, BUILDINGS, HOOKS_AFTER, scoreOf, yieldMul} from './state.js';
 import {tick, tryBuild, demolish, assignStaff, setJob, steerTo, log, foodTotal, tryUpgrade, applyLaw, feedLeviathan, claimChest, reviveColonist, toggleCrate, scareSkiff, doubleSavedCrates} from './sim.js';
 import {draw, plotAt} from './render.js';
 import {buildMenu, refreshBuildMenu, refreshHud, refreshSide, refreshBottomBar, showModal, steerModal, lawModal, scoreCardHtml, awayModal, initRail, setRailTab} from './ui.js';
@@ -29,7 +29,7 @@ function gameplayStop(){ if(!_playing) return; _playing=false; adEvent('gameplay
 function startGame(seed, daily, ng=0){
   S=freshState(seed, ng); S.daily=!!daily;
   if(daily){ S.biomeIdx=seed%7; log(S,'📅 Daily Migration — same sea for every captain today.'); }
-  if(ng) log(S,`🔁 New Game+${ng}: host max ${100+30*ng}, armor ${60+15*ng}, yields +${38*ng}%, threat +${20*ng}%.`);
+  if(ng) log(S,`🔁 New Game+${ng}: host max ${100+30*ng}, armor ${60+15*ng}, yields +${Math.round((yieldMul(S)-1)*100)}%, threat +${20*ng}%.`);
   document.getElementById('title').style.display='none';
   started=true; chord();
   gameplayStart();
@@ -41,7 +41,7 @@ function showCeremony(ng){
   const el=document.getElementById('ceremony'); if(!el) return;
   document.getElementById('ceSub').textContent='NEW GAME+'+ng+' — A BIGGER BEAST, A HARDER SEA';
   const statsEl=document.getElementById('ceStats');
-  const targets=[['HOST MAX',100+30*ng],['ARMOR',60+15*ng],['YIELDS %',30*ng],['THREAT %',20*ng]];
+  const targets=[['HOST MAX',100+30*ng],['ARMOR',60+15*ng],['YIELDS %',Math.round((yieldMul(S)-1)*100)],['THREAT %',20*ng]];
   el.style.display='flex'; fanfare();
   const t0=performance.now();
   const iv=setInterval(()=>{
