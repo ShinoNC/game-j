@@ -1,5 +1,5 @@
 // sim.js — simulation tick for Leviathan's Wake (separate from render).
-import {BIOMES, BUILDINGS, RECIPES, DAY_SECONDS, BIOME_DAYS, GROWTH_PER_ZONE, NAMES, TRAITS, LAWS, FINAL_SEA, HOST_REGEN, ARMOR_FLOOR, STORM_TELEGRAPH, PARASITE_TELEGRAPH, hostMax, scoreOf, unlocked, threatMul, yieldMul, healthFrac, FIRST_STORM_DAY, STORM_CAP_DAYS, stormLevelDist, OVERGROWTH_ARMOR, FEED_FULL_PER_DAY, FEED_HEAL, FEED_HEAL_DIM, SCARE_COST, SCARE_CHANCE, SKIFF_CRATES, SKIFF_SAVE_BASE} from './state.js';
+import {BIOMES, BUILDINGS, RECIPES, DAY_SECONDS, BIOME_DAYS, GROWTH_PER_ZONE, NAMES, TRAITS, LAWS, FINAL_SEA, HOST_REGEN, ARMOR_FLOOR, STORM_TELEGRAPH, PARASITE_TELEGRAPH, hostMax, scoreOf, unlocked, threatMul, yieldMul, healthFrac, FIRST_STORM_DAY, STORM_CAP_DAYS, HEAL_FOOD_PER_HP_DR, stormLevelDist, OVERGROWTH_ARMOR, FEED_FULL_PER_DAY, FEED_HEAL, FEED_HEAL_DIM, SCARE_COST, SCARE_CHANCE, SKIFF_CRATES, SKIFF_SAVE_BASE} from './state.js';
 export {scoreOf};
 
 export function biome(s){ return BIOMES[s.biomeIdx]; }
@@ -20,15 +20,18 @@ export function speedMul(s,c){
   return m;
 }
 // MiMo r2 threat model: dmg = mult(1/1.5/2) × max(6, 40 + 8×ng − armor), Lv1 floored to 7 (target 7–8).
-// MiMo r3: cap = STORM_CAP_DAYS × CURRENT surplus (EMA recalculated at every day end, heal cost
-// 2 food/HP) — never a flat number; the EMA seed scales with NG yields (see freshState).
+// MiMo r3: cap = STORM_CAP_DAYS × CURRENT surplus (EMA recalculated at every day end) — never a
+// flat number; the EMA seed scales with NG yields (see freshState).
+// MiMo final: cap priced at POST-DR heal cost (3.75 food/HP at steady-state diminishing feed,
+// 30 food -> +8 HP): cap = 3 × surplus ÷ 3.75, so even the worst storm (armor floor + Lv3)
+// costs ≤ 3 days of surplus to heal back at post-DR rates.
 export function stormDamage(s, level){
   const mult=[1,1.5,2][(level||1)-1]||1;
   const base=Math.max(6, 40 + 8*(s.ng||0) - Math.round(s.host.armor));
   let dmg=Math.round(mult*base);
   if((level||1)===1) dmg=Math.max(8,dmg); // MiMo r3: floor 8 (was 7) — real surplus runs 18–22/day, keeps Lv1 ≈1 day of surplus
   const surplus=Math.max(4, s.surplusPerDay||12.8*yieldMul(s));
-  const cap=Math.max(7, Math.floor(STORM_CAP_DAYS*surplus/2));
+  const cap=Math.floor(STORM_CAP_DAYS*surplus/HEAL_FOOD_PER_HP_DR);
   return Math.min(dmg, cap);
 }
 // MiMo r3: storm level rolled from the NG-weighted distribution (NG2+: 30/45/25).
@@ -131,7 +134,7 @@ export function tick(s, dt){
     if(node.bio>1){
       const got=Math.min(rate,node.bio);
       node.bio-=got; s.res[kind]+=got; s.stats.harvested+=got;
-      if(kind==='barnacle') s.host.armor=Math.max(ARMOR_FLOOR,s.host.armor-got*0.5); // scraping armor (floor 12)
+      if(kind==='barnacle') s.host.armor=Math.max(ARMOR_FLOOR,s.host.armor-got*s.host.armor*0.02); // MiMo final: barnacle harvest −2% armor (proportional scrape — camping max armor no longer holds; floor 12)
     } else {
       s.host.health=Math.max(0,s.host.health-gdt*0.15); // overharvest hurts the host
       if(!s._ohWarn||s.day>s._ohWarn){ s._ohWarn=s.day; log(s,`⚠️ ${kind} depleted — overharvesting wounds the Leviathan!`); }

@@ -52,18 +52,18 @@ export function runSelfTests(){
     ok('r3 storm Lv1 dmg=8 at armor 60 (floor 8)', Math.round(s4.host.health)===82);
     const s5=freshState(31338); s5.host.armor=ARMOR_FLOOR; s5.host.health=90; s5.storm={t:0.05,level:1};
     tick(s5,0.1);
-    ok('r2 storm capped at 3d surplus (19 HP)', Math.round(s5.host.health)===90-19);
+    ok('r4 storm capped at 3d post-DR surplus (10 HP)', Math.round(s5.host.health)===90-10);
     ok('armor never below floor', s5.host.armor>=ARMOR_FLOOR);
     // NG scaling: base 40+8ng, threat +20%/ng, yields +30%/ng
     const ngS=freshState(5,2); ngS.host.armor=60;
-    ok('r3 NG2 storm base uses 40+16, cap from NG-scaled surplus seed', stormDamage(ngS,2)===Math.min(Math.round(1.5*Math.max(6,56-60)), Math.floor(3*12.8*1.76/2)));
+    ok('r4 NG2 storm base uses 40+16, cap from NG-scaled surplus seed (post-DR)', stormDamage(ngS,2)===Math.min(Math.round(1.5*Math.max(6,56-60)), Math.floor(3*12.8*Math.pow(1.34,2)/3.75)));
     ok('r2 threatMul NG2 = 1.4', Math.abs(threatMul(ngS)-1.4)<1e-9);
-    ok('r3 yieldMul NG2 = 1.76', Math.abs(yieldMul(ngS)-1.76)<1e-9);
-    // Lv1 8 dmg ≈ 1.15 days surplus at default surplus 12.8 (heal cost 2 food/HP)
+    ok('r4 yieldMul NG2 = 1.34^2 (compounding)', Math.abs(yieldMul(ngS)-Math.pow(1.34,2))<1e-9);
+    // Lv1 8 dmg at seed surplus 12.8, priced at post-DR heal cost 3.75 food/HP
     const sD=freshState(6); sD.host.armor=60;
     const d1=stormDamage(sD,1);
     ok('r3 Lv1 dmg 8', d1===8);
-    ok('r2 Lv1 ≈1.15d surplus', Math.abs(d1*2/12.8-1.15)<0.2);
+    ok('r4 Lv1 ≈2.34 post-DR days at seed surplus', Math.abs(d1*3.75/12.8-2.34)<0.2);
     // first storm not before day 4: maybeEvent gate (day 1-3 storm biome, many rolls → no storm)
     const sE=freshState(7); sE.biomeIdx=4; sE.day=2; sE.dayT=DAY_SECONDS-0.05;
     for(let i=0;i<40;i++){ sE.dayT=DAY_SECONDS-0.05; tick(sE,0.1); sE.day=2; sE.biomeDay=0; sE.event=null; sE.paused=false; }
@@ -133,11 +133,22 @@ export function runSelfTests(){
     const landed=steerTo(s13,1,true);
     ok('steer lands on previewed biome', landed===1||landed===2);
     // --- MiMo round 3 ---
-    // cap = 3 × current surplus (not flat): NG2 surplus 24.9 → cap 37, Lv3 at armor 45 uncapped (22)
+    // cap = 3 × current surplus ÷ 3.75 (post-DR heal cost, MiMo final): NG2 surplus 24.9 → cap 19
     const sR3=freshState(2026,2); sR3.host.armor=45; sR3.surplusPerDay=24.9;
-    ok('r3 cap scales with surplus (NG2 Lv3=22, cap 37)', stormDamage(sR3,3)===22);
+    ok('r4 cap post-DR scales with surplus (NG2 Lv3 capped 19)', stormDamage(sR3,3)===19);
     const sR3b=freshState(2027,2); sR3b.host.armor=12; sR3b.surplusPerDay=24.9;
-    ok('r3 cap binds at armor floor (37)', stormDamage(sR3b,3)===37);
+    ok('r4 cap binds at armor floor (19)', stormDamage(sR3b,3)===19);
+    // MiMo final: worst-case storm (armor floor + Lv3) ≤ 3 post-DR days at any surplus/NG
+    let worstOk=true;
+    for(const ng of [0,1,2]) for(const surplus of [8,12.8,17,25,30,45]){
+      const sW=freshState(1,ng); sW.host.armor=ARMOR_FLOOR; sW.surplusPerDay=surplus;
+      if(stormDamage(sW,3)*3.75/surplus>3.001) worstOk=false;
+    }
+    ok('r4 worst-case storm ≤3 post-DR days', worstOk);
+    // MiMo final: barnacle harvest scrapes −2% armor (proportional) — armor falls while harvesting
+    const sSc=freshState(55); sSc.host.armor=60;
+    for(let i=0;i<100;i++) tick(sSc,0.1);
+    ok('r4 barnacle scrape −2% armor', sSc.host.armor<60 && sSc.host.armor>59);
     // level distribution NG2 = 30/45/25 (seeded rng, 4000 rolls, ±4%)
     let sd=987654321; const rng=()=>{ sd=(sd*1103515245+12345)%2147483648; return sd/2147483648; };
     const counts=[0,0,0]; for(let i=0;i<4000;i++) counts[rollStormLevel(sR3,rng)-1]++;

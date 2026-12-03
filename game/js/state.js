@@ -16,7 +16,8 @@ export const STORM_TELEGRAPH = 20;      // seconds of warning before a storm hit
 export const PARASITE_TELEGRAPH = 20;   // seconds of warning before a parasite latches
 export const HOOKS_AFTER = 180;         // no ad hooks in the first 180s of play
 export const FIRST_STORM_DAY = 4;       // MiMo r2: no storm before day 4
-export const STORM_CAP_DAYS = 3;        // MiMo r2/r3: one storm ≤ 3 days of CURRENT surplus (recalc daily from EMA, heal cost 2 food/HP)
+export const STORM_CAP_DAYS = 3;        // MiMo r2/r3: one storm ≤ 3 days of CURRENT surplus (recalc daily from EMA)
+export const HEAL_FOOD_PER_HP_DR = 3.75; // MiMo final: heal cost at steady-state diminishing feed (30 food -> +8 HP) — storm cap is priced in post-DR days
 // MiMo r3: storm level distribution shifts with NG (late/NG-high: Lv1 30% / Lv2 45% / Lv3 25%)
 export function stormLevelDist(ng){ return ng>=2 ? [0.30,0.45,0.25] : ng===1 ? [0.45,0.35,0.20] : [0.60,0.30,0.10]; }
 export const OVERGROWTH_ARMOR = 55;     // MiMo r3: armor above this slows growth 10% (anti camp-armor)
@@ -26,7 +27,8 @@ export const SCARE_COST = 25, SCARE_CHANCE = 0.6;  // skiff scare-off: 25 food, 
 export const SKIFF_CRATES = 5, SKIFF_SAVE_BASE = 2; // cargo choice: save 2 of 5 crates
 export function hostMax(s){ return HOST_MAX_BASE + 30*(s.ng||0); }
 export function threatMul(s){ return 1 + 0.2*(s.ng||0); }  // NG+ threat +20%/level
-export function yieldMul(s){ return 1 + 0.38*(s.ng||0); }  // NG+ yields +38%/level (MiMo r3: tuned so measured net yield lands +25–30%/ng)
+export const YIELD_PER_NG = 1.34;
+export function yieldMul(s){ return Math.pow(YIELD_PER_NG, s.ng||0); }  // MiMo final: compounding NG+ yields — equal +step per level so measured true production lands +25–30%/ng (cum NG2 ≈ ×1.59)
 export function healthFrac(s){ return s.host.health / hostMax(s); }
 export function scoreOf(s){ return (s.visited||[0]).length*1000 + Math.round(s.host.health)*10 + s.day; }
 
@@ -133,7 +135,7 @@ export function freshState(seed, ng=0){
     hooks:{depthCharge:0, song:0, foodCrate:0, warmFront:0, revive:0, doubleChest:0, midgame:0},
     reviveDay:0, lastDead:null, epitaph:null,
     // MiMo r3: surplus EMA seed scales with NG yields so the storm cap is never flat across NG
-    feedsToday:0, surplusPerDay:12.8*(1+0.38*ng), _foodAtDayStart:6, _foodEatenToday:0, forcedDriftDay:0,
+    feedsToday:0, surplusPerDay:12.8*Math.pow(YIELD_PER_NG,ng), _foodAtDayStart:6, _foodEatenToday:0, forcedDriftDay:0,
     laws:[], lawChoice:null, visited:[0], won:false,
     schoolT:0, wreckT:0, bigStormWarn:0,
     goal:null, goalDay:0, tut:0, fx:[], chapter:null, chest:null, away:null,
