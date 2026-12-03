@@ -6,6 +6,7 @@ import {buildMenu, refreshBuildMenu, refreshHud, refreshSide, refreshBottomBar, 
 import {saveGame, loadGame, hasSave} from './save.js';
 import {blip, chord, alarm, crescendo, roar, fanfare, setMuted, isMuted} from './audio.js';
 import {runSelfTests} from './selftest.js';
+import {icon} from './icons.js';
 import {staged, warmup} from './shots.js';
 
 const cv=document.getElementById('cv'), ctx=cv.getContext('2d');
@@ -99,9 +100,10 @@ addEventListener('keydown',e=>{
   if(e.key==='1'){S.speed=1;S.paused=false;} if(e.key==='2'){S.speed=2;S.paused=false;} if(e.key==='4'){S.speed=4;S.paused=false;}
   if(e.key==='m'||e.key==='M'){ setMuted(!isMuted()); syncMuteBtn(); }
 });
-function syncMuteBtn(){ const b=document.getElementById('btnMute'); if(b) b.textContent=isMuted()?'🔇':'🔊'; }
+function syncMuteBtn(){ const b=document.getElementById('btnMute'); if(b) b.innerHTML=icon(isMuted()?'mute':'sound',16); }
 const muteBtn=document.getElementById('btnMute');
 if(muteBtn) muteBtn.onclick=()=>{ setMuted(!isMuted()); syncMuteBtn(); };
+syncMuteBtn();
 
 const cb={
   staff:d=>{ assignStaff(S,selPlot,d); blip(650,.05); if(d>0&&(S.tut||0)===1) S.tut=2; if(d>0&&(S.tut||0)===2&&S.plots[selPlot]&&S.plots[selPlot].building==='trough') S.tut=3; },
