@@ -92,7 +92,7 @@ cv.addEventListener('click',e=>{
   if(idx>=0){ selPlot=idx; blip(600,.05); if(selType && !S.plots[idx].building) doBuild(); }
   else selPlot=-1;
 });
-document.querySelectorAll('#speed button').forEach(b=>b.onclick=()=>{ const sp=+b.dataset.sp; if(sp===0) S.paused=!S.paused; else {S.speed=sp; S.paused=false;} blip(500,.05); });
+document.querySelectorAll('#speedctl button').forEach(b=>b.onclick=()=>{ const sp=+b.dataset.sp; if(sp===0) S.paused=!S.paused; else {S.speed=sp; S.paused=false;} blip(500,.05); });
 // CG checklist: do NOT bind Escape / Ctrl+W (browser-reserved). Space/1/2/4/M only.
 addEventListener('keydown',e=>{
   if(!started) return;
@@ -100,10 +100,13 @@ addEventListener('keydown',e=>{
   if(e.key==='1'){S.speed=1;S.paused=false;} if(e.key==='2'){S.speed=2;S.paused=false;} if(e.key==='4'){S.speed=4;S.paused=false;}
   if(e.key==='m'||e.key==='M'){ setMuted(!isMuted()); syncMuteBtn(); }
 });
-function syncMuteBtn(){ const b=document.getElementById('btnMute'); if(b) b.innerHTML=icon(isMuted()?'mute':'sound',16); }
+function syncMuteBtn(){ const b=document.getElementById('btnMute'); if(b) b.innerHTML=icon(isMuted()?'mute':'sound',20); }
 const muteBtn=document.getElementById('btnMute');
 if(muteBtn) muteBtn.onclick=()=>{ setMuted(!isMuted()); syncMuteBtn(); };
 syncMuteBtn();
+// MiMo Spec v3.0 Zone A meta: gear toggles the Zone D rail (scene dims 20% while open)
+const gearBtn=document.getElementById('btnGear');
+if(gearBtn){ gearBtn.innerHTML=icon('gear',20); gearBtn.onclick=()=>{ document.body.classList.toggle('rail-open'); blip(500,.05); }; }
 
 const cb={
   staff:d=>{ assignStaff(S,selPlot,d); blip(650,.05); if(d>0&&(S.tut||0)===1) S.tut=2; if(d>0&&(S.tut||0)===2&&S.plots[selPlot]&&S.plots[selPlot].building==='trough') S.tut=3; },
@@ -126,7 +129,7 @@ const cb={
   },
   feed:()=>{ if(feedLeviathan(S)){ chord(); if((S.tut||0)===1) S.tut=2; } else blip(180,.15,'square'); },
   pause:()=>{ S.paused=!S.paused; blip(500,.05); },
-  focusBuild:()=>{ document.getElementById('buildmenu').scrollIntoView({block:'nearest'}); blip(600,.05); },
+  focusBuild:()=>{ document.body.classList.add('rail-open'); document.getElementById('buildmenu').scrollIntoView({block:'nearest'}); blip(600,.05); },
 };
 
 function colonistMotion(dt){

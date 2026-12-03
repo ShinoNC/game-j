@@ -1,11 +1,28 @@
 // render.js — canvas drawing: layered sea, Leviathan cross-section, plots, colonists, fx.
-import {BIOMES, BUILDINGS, RECIPES, RES_LABEL, COLS, ROWS, hostMax} from './state.js';
+// MiMo UI Spec v3.0 §5: 7 parallax layers, fixed warm key light #FFD9A0 @25% top-left,
+// cyan bioluminescent rim #35E0C8 @18% from below, biome palette crossfade 400ms.
+import {BIOMES, BUILDINGS, RECIPES, RES_LABEL, COLS, ROWS, hostMax, DAY_SECONDS} from './state.js';
 import {biome} from './sim.js';
 import {stripEmoji} from './icons.js';
 
-// Skill §9.4: number labels glued onto objects — solid pill + bold text ≥13px.
+const RM = typeof matchMedia!=='undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+function hexRgb(h){ const n=parseInt(h.slice(1),16); return [n>>16&255, n>>8&255, n&255]; }
+function mix(a,b,k){ return `rgb(${a.map((v,i)=>Math.round(v+(b[i]-v)*k)).join(',')})`; }
+// Palette crossfade: displayed palette eases toward the target biome over ~400ms (never a hard cut).
+let _pal=null, _palT=0;
+function paletteFor(b, t){
+  const target={sky0:hexRgb(b.sky[0]), sky1:hexRgb(b.sky[1]), water:hexRgb(b.sea), fog:hexRgb(b.fog||'#2E8C82'), accent:hexRgb(b.accent||'#7CE8B0')};
+  if(!_pal){ _pal=target; _palT=t; return {sky0:b.sky[0],sky1:b.sky[1],water:b.sea,fog:b.fog,accent:b.accent}; }
+  const dt=Math.min(0.05, Math.max(0, t-_palT)); _palT=t;
+  const k=1-Math.exp(-dt/0.13); // ~400ms to settle
+  for(const key of Object.keys(target)) _pal[key]=_pal[key].map((v,i)=>v+(target[key][i]-v)*k);
+  const css={}; for(const key of Object.keys(target)) css[key]=mix(_pal[key],_pal[key],0);
+  return css;
+}
+
+// Number labels glued onto objects — solid pill + IBM Plex Mono (Spec §3: numbers in Plex Mono).
 function pill(ctx, cx, y, text, fg='#fff', bg='rgba(6,34,46,.88)', size=14){
-  ctx.font=`bold ${size}px Georgia`; ctx.textAlign='center';
+  ctx.font=`600 ${size}px 'IBM Plex Mono',monospace`; ctx.textAlign='center';
   const w=ctx.measureText(text).width;
   ctx.fillStyle=bg; ctx.beginPath(); ctx.roundRect(cx-w/2-6, y-size+2, w+12, size+7, 5); ctx.fill();
   ctx.fillStyle=fg; ctx.fillText(text, cx, y+2);
@@ -78,14 +95,27 @@ function waveLine(ctx,W,y,t,amp,spd,phase){
 
 export function draw(ctx,W,H,s,t,selPlot){
   const b=biome(s);
+  const pal=paletteFor(b,t);
   const stormy=b.hazard==='storm';
-  // storm impact shake: 6px
-  if(s.shakeT>0){ ctx.save(); ctx.translate((Math.random()-0.5)*12,(Math.random()-0.5)*12); }
+  // storm impact shake: 6px (disabled under prefers-reduced-motion, Spec §7)
+  if(s.shakeT>0 && !RM){ ctx.save(); ctx.translate((Math.random()-0.5)*12,(Math.random()-0.5)*12); }
   else ctx.save();
-  // --- sky + biome light (3-stop gradient + sun rays + mist band) ---
+  // L7: sky gradient (biome palette, crossfaded 400ms)
   const sky=ctx.createLinearGradient(0,0,0,H*0.55);
-  sky.addColorStop(0,b.sky[0]); sky.addColorStop(0.55,b.sky[1]); sky.addColorStop(1,b.sky[1]);
+  sky.addColorStop(0,pal.sky0); sky.addColorStop(1,pal.sky1);
   ctx.fillStyle=sky; ctx.fillRect(0,0,W,H*0.55);
+  // Fixed warm key light from top-left #FFD9A0 @25% (storm: #B0A8FF @15%)
+  const keyCol=(stormy||s.storm)?'176,168,255':'255,217,160';
+  const keyA=(stormy||s.storm)?0.15:0.25;
+  const key=ctx.createLinearGradient(0,0,W*0.7,H*0.6);
+  key.addColorStop(0,`rgba(${keyCol},${keyA})`); key.addColorStop(1,`rgba(${keyCol},0)`);
+  ctx.fillStyle=key; ctx.fillRect(0,0,W,H*0.6);
+  // Storm lightning: full-screen white 12%, 80ms ×2, 400ms apart
+  if(s.storm && !RM){ const ph=(t*1000)%2400; if(ph<80||(ph>=480&&ph<560)){ ctx.fillStyle='rgba(255,255,255,.12)'; ctx.fillRect(0,0,W,H); } }
+  // Day cycle tint: ±6% warmth across the 105s day
+  const dayK=Math.sin(((s.dayT||0)/DAY_SECONDS)*Math.PI*2);
+  if(dayK>0){ ctx.fillStyle=`rgba(255,170,90,${(dayK*0.06).toFixed(3)})`; ctx.fillRect(0,0,W,H); }
+  else { ctx.fillStyle=`rgba(90,140,255,${(-dayK*0.06).toFixed(3)})`; ctx.fillRect(0,0,W,H); }
   // sun glow (dimmer in storm) — visible light source in the biome's own colour (skill §9.2)
   const sunA=stormy?0.35:0.95;
   const sunCol=b.sun||'#fff4c8';
@@ -108,10 +138,11 @@ export function draw(ctx,W,H,s,t,selPlot){
   ctx.fillStyle='rgba(16,52,62,.38)';
   for(let i=0;i<3;i++){ const ix=((i*0.41+0.13+t*0.0025)%1.15-0.07)*W;
     ctx.beginPath(); ctx.moveTo(ix-60,H*0.55); ctx.quadraticCurveTo(ix,H*0.465,ix+70,H*0.55); ctx.fill(); }
-  // horizon mist band between sky and sea
-  const mist=ctx.createLinearGradient(0,H*0.47,0,H*0.58);
-  mist.addColorStop(0,'rgba(255,255,255,0)'); mist.addColorStop(0.55,'rgba(255,255,255,.22)'); mist.addColorStop(1,'rgba(255,255,255,0)');
-  ctx.fillStyle=mist; ctx.fillRect(0,H*0.47,W,H*0.11);
+  // L6: far fog band (biome fog tint, haze 26%)
+  const fogRgb=hexRgb(b.fog||'#2E8C82');
+  const mist=ctx.createLinearGradient(0,H*0.44,0,H*0.60);
+  mist.addColorStop(0,`rgba(${fogRgb.join(',')},0)`); mist.addColorStop(0.55,`rgba(${fogRgb.join(',')},.26)`); mist.addColorStop(1,`rgba(${fogRgb.join(',')},0)`);
+  ctx.fillStyle=mist; ctx.fillRect(0,H*0.44,W,H*0.16);
   // clouds: 3 parallax layers (far small/slow, mid, near large with shaded base)
   ctx.fillStyle='rgba(255,255,255,.38)';
   for(let i=0;i<4;i++){ const cx=((i*0.29+t*0.0014*(1+i*0.2))%1.2-0.1)*W, cy=H*(0.04+(i%2)*0.035);
@@ -135,9 +166,9 @@ export function draw(ctx,W,H,s,t,selPlot){
     ctx.fillStyle=`rgba(30,36,54,${0.35+k*0.4})`;
     for(let i=0;i<6;i++){ const cx=((i*0.19+t*0.01)%1.1-0.05)*W, cy=H*(0.04+(i%3)*0.05);
       ctx.beginPath(); ctx.ellipse(cx,cy,W*0.09,H*0.035,0,0,7); ctx.fill(); }
-    ctx.font='900 30px Georgia'; ctx.textAlign='center'; ctx.lineWidth=5; ctx.strokeStyle='rgba(6,34,46,.92)';
+    ctx.font='700 30px Cinzel,serif'; ctx.textAlign='center'; ctx.lineWidth=5; ctx.strokeStyle='rgba(6,34,46,.92)';
     const st=`STORM Lv${s.storm.level} IN ${Math.ceil(s.storm.t)}s`;
-    ctx.strokeText(st,W*0.355,H*0.2); ctx.fillStyle='#ffd98a'; ctx.fillText(st,W*0.355,H*0.2);
+    ctx.strokeText(st,W*0.19,H*0.2); ctx.fillStyle='#ffd98a'; ctx.fillText(st,W*0.19,H*0.2);
   }
   // rain in storm biomes / during telegraph
   if(stormy||s.storm){ ctx.strokeStyle='rgba(220,235,255,.45)'; ctx.lineWidth=1.5;
@@ -150,15 +181,24 @@ export function draw(ctx,W,H,s,t,selPlot){
     ctx.beginPath(); ctx.moveTo(sx-26,sy); ctx.lineTo(sx+26,sy); ctx.lineTo(sx+16,sy+10); ctx.lineTo(sx-16,sy+10); ctx.fill();
     ctx.fillRect(sx-2,sy-22,3,22);
     ctx.fillStyle='#c94f4f'; ctx.beginPath(); ctx.moveTo(sx+1,sy-22); ctx.lineTo(sx+16,sy-16); ctx.lineTo(sx+1,sy-11); ctx.fill();
-    ctx.font='900 20px Georgia'; ctx.textAlign='center'; ctx.lineWidth=4; ctx.strokeStyle='rgba(6,34,46,.92)';
+    ctx.font='600 20px Cinzel,serif'; ctx.textAlign='center'; ctx.lineWidth=4; ctx.strokeStyle='rgba(6,34,46,.92)';
     ctx.strokeText(`SKIFF ${Math.ceil(s.skiff.t)}s`,sx,sy-30); ctx.fillStyle='#ff8a7a'; ctx.fillText(`SKIFF ${Math.ceil(s.skiff.t)}s`,sx,sy-30);
   }
-  // --- sea: far band ---
+  // --- sea: far band (biome water colour, crossfaded) ---
   const sea=ctx.createLinearGradient(0,H*0.55,0,H);
-  sea.addColorStop(0,b.sea); sea.addColorStop(1,'#04202e');
+  sea.addColorStop(0,pal.water); sea.addColorStop(1,'#04202e');
   ctx.fillStyle=sea; ctx.fillRect(0,H*0.55,W,H*0.45);
-  ctx.strokeStyle='rgba(255,255,255,.22)'; ctx.lineWidth=1.5;
-  for(let i=0;i<4;i++) waveLine(ctx,W,H*0.57+i*H*0.035,t,2.5,0.9,i*1.7);
+  // L5: sea surface line-art (2px stroke, white 10%)
+  ctx.strokeStyle='rgba(255,255,255,.10)'; ctx.lineWidth=2;
+  for(let i=0;i<4;i++) waveLine(ctx,W,H*0.57+i*H*0.035,t*0.35,2.5,0.9,i*1.7);
+  // L4: water column + krill particles (40 × 2–3px, parallax .6)
+  ctx.fillStyle='rgba(255,190,210,.5)';
+  for(let i=0;i<40;i++){ const px=((i*97+t*18)%W), py=H*0.58+((i*53)%(H*0.3))+Math.sin(t*1.4+i)*2;
+    ctx.beginPath(); ctx.arc(px,py,1+(i%2),0,7); ctx.fill(); }
+  // cyan bioluminescent rim from below #35E0C8 @18% (the game's light signature)
+  const rim=ctx.createLinearGradient(0,H*0.7,0,H);
+  rim.addColorStop(0,'rgba(53,224,200,0)'); rim.addColorStop(1,'rgba(53,224,200,.18)');
+  ctx.fillStyle=rim; ctx.fillRect(0,H*0.7,W,H*0.3);
   // sun glints on the water (short bright dashes drifting with the swell)
   ctx.strokeStyle='rgba(255,246,200,.5)'; ctx.lineWidth=2;
   for(let i=0;i<16;i++){ const gx=((i*83+t*26)%W), gy=H*0.58+((i*37)%(H*0.12))+Math.sin(t*1.6+i)*2;
@@ -185,6 +225,11 @@ export function draw(ctx,W,H,s,t,selPlot){
   ctx.bezierCurveTo(W*0.9,H*0.85, W*0.6,H*0.95, W*0.35,H*0.93);
   ctx.bezierCurveTo(W*0.15,H*0.92, W*0.04,H*0.88, W*0.02,H*0.78);
   ctx.fill();
+  // L3: cyan glowing lower rim on the cross-section body (Spec §5)
+  ctx.strokeStyle='rgba(53,224,200,.55)'; ctx.lineWidth=2.5; ctx.shadowColor='rgba(53,224,200,.6)'; ctx.shadowBlur=8;
+  ctx.beginPath(); ctx.moveTo(W*0.04,H*0.86);
+  ctx.bezierCurveTo(W*0.3,H*0.94, W*0.7,H*0.94, W*0.97,H*0.66); ctx.stroke();
+  ctx.shadowBlur=0;
   // belly light band + scale arcs (low-alpha rows following the back curve)
   ctx.fillStyle='rgba(190,220,190,.16)'; ctx.beginPath(); ctx.ellipse(W*0.5,H*0.84,W*0.38,H*0.075,0,0,7); ctx.fill();
   ctx.strokeStyle='rgba(20,50,38,.22)'; ctx.lineWidth=1.6;
@@ -218,10 +263,10 @@ export function draw(ctx,W,H,s,t,selPlot){
   pill(ctx, W*0.12, backY-28, `HOST HP ${Math.round(s.host.health)}/${hostMax(s)} · ARMOR ${Math.round(s.host.armor)}`, s.host.health<30?'#ffb3a0':'#ffe9a8', 'rgba(6,34,46,.88)', 14);
   if(s.parasiteWarn){ const px=W*0.6,py=backY+H*0.16, pl=0.5+0.5*Math.sin(t*8);
     ctx.fillStyle=`rgba(201,79,124,${0.35+pl*0.4})`; ctx.beginPath(); ctx.ellipse(px,py,16,9,0.4,0,7); ctx.fill();
-    ctx.font='900 22px Georgia'; ctx.textAlign='center'; ctx.lineWidth=5; ctx.strokeStyle='rgba(6,34,46,.92)';
+    ctx.font='700 22px Cinzel,serif'; ctx.textAlign='center'; ctx.lineWidth=5; ctx.strokeStyle='rgba(6,34,46,.92)';
     ctx.strokeText(`PARASITE IN ${Math.ceil(s.parasiteWarn.t)}s`,px,py-18); ctx.fillStyle='#ffb3c8'; ctx.fillText(`PARASITE IN ${Math.ceil(s.parasiteWarn.t)}s`,px,py-18); }
   if(s.parasite){ ctx.fillStyle='#c94f7c'; const px=W*0.6,py=backY+H*0.16; ctx.beginPath(); ctx.ellipse(px,py,16,9,0.4,0,7); ctx.fill();
-    ctx.font='900 24px Georgia'; ctx.textAlign='center'; ctx.lineWidth=5; ctx.strokeStyle='rgba(6,34,46,.92)';
+    ctx.font='700 24px Cinzel,serif'; ctx.textAlign='center'; ctx.lineWidth=5; ctx.strokeStyle='rgba(6,34,46,.92)';
     ctx.strokeText(`PARASITE ${Math.ceil(s.parasite.t)}s`,px,py-18); ctx.fillStyle='#fff'; ctx.fillText(`PARASITE ${Math.ceil(s.parasite.t)}s`,px,py-18); }
 
   // plots
@@ -252,7 +297,7 @@ export function draw(ctx,W,H,s,t,selPlot){
       // staggered vertically on alternate plots so wide pills never collide with neighbours
       const tag=buildTag(p.building);
       if(tag && (p.staff.length || !RECIPES[p.building])) pill(ctx, r.x+r.w/2, r.y+(i%2?25:11), tag+((p.level||1)===2?' ·Lv2':''), '#ffe9a8', 'rgba(6,34,46,.85)', 14);
-      else if((p.level||1)===2){ ctx.fillStyle='#ffd98a'; ctx.font='bold 14px Georgia'; ctx.textAlign='center'; ctx.fillText('Lv2',r.x+r.w-13,r.y+11); }
+      else if((p.level||1)===2){ ctx.fillStyle='#ffd98a'; ctx.font='600 14px "IBM Plex Mono",monospace'; ctx.textAlign='center'; ctx.fillText('Lv2',r.x+r.w-13,r.y+11); }
       // live production progress bar (real sim progress / recipe cycle)
       const rec=RECIPES[p.building];
       if(rec && p.staff.length){ const frac=Math.min(1,(p.progress||0)/rec.cycle);
@@ -264,7 +309,7 @@ export function draw(ctx,W,H,s,t,selPlot){
         ctx.fillStyle='#31587a'; ctx.fillRect(wx-2.4,wy-1.5,4.8,5); }
       if(p.building==='brazier'){ ctx.fillStyle='rgba(255,150,50,.25)'; ctx.beginPath(); ctx.arc(r.x+r.w/2,r.y+r.h/2,r.w*0.9,0,7); ctx.fill(); }
     } else {
-      ctx.fillStyle='rgba(255,255,255,.92)'; ctx.font='bold 14px Georgia'; ctx.textAlign='center'; ctx.fillText('empty plot',r.x+r.w/2,r.y+r.h/2+4);
+      ctx.fillStyle='rgba(255,255,255,.92)'; ctx.font='600 14px "IBM Plex Mono",monospace'; ctx.textAlign='center'; ctx.fillText('empty plot',r.x+r.w/2,r.y+r.h/2+4);
     }
   }
 
@@ -294,7 +339,7 @@ export function draw(ctx,W,H,s,t,selPlot){
     ctx.fillStyle = c.sick>50 ? '#b8a24a' : '#f2c14e';
     ctx.beginPath(); ctx.arc(cx,cy-12,5,0,7); ctx.fill();
     ctx.fillStyle='#7a4a22'; ctx.beginPath(); ctx.ellipse(cx,cy-15.5,6,2,0,Math.PI,0); ctx.fill(); ctx.fillRect(cx-3.4,cy-18.5,6.8,3);
-    ctx.font='bold 14px Georgia'; ctx.textAlign='center';
+    ctx.font='600 14px "IBM Plex Mono",monospace'; ctx.textAlign='center';
     const nameY=cy-26-(c.id%3)*11;
     ctx.lineWidth=3; ctx.strokeStyle='rgba(255,255,255,.92)'; ctx.strokeText(c.name,cx,nameY);
     ctx.fillStyle='#0b2a3a'; ctx.fillText(c.name,cx,nameY);
@@ -311,7 +356,7 @@ export function draw(ctx,W,H,s,t,selPlot){
     else if(f.kind==='feed'){ fx2=W*0.5; fy=H*0.3; }
     fy-=f.t*34;
     ctx.globalAlpha=Math.max(0,1-f.t/1.6);
-    ctx.font='900 24px Georgia'; ctx.textAlign='center';
+    ctx.font='700 24px Cinzel,serif'; ctx.textAlign='center';
     const fxText=stripEmoji(f.text);
     ctx.lineWidth=4; ctx.strokeStyle='rgba(6,34,46,.9)'; ctx.strokeText(fxText,fx2,fy);
     ctx.fillStyle='#ffe9a8'; ctx.fillText(fxText,fx2,fy);
@@ -329,6 +374,10 @@ export function draw(ctx,W,H,s,t,selPlot){
   // foam sparkles
   ctx.fillStyle='rgba(255,255,255,.5)';
   for(let i=0;i<14;i++){ const sx=((i*71+t*36)%W), sy=H*0.88+((i*43)%(H*0.1)); ctx.beginPath(); ctx.arc(sx,sy,1.6,0,7); ctx.fill(); }
+  // L1: spray foreground (water particles, alpha 8%, fastest, opposite the swim direction)
+  if(!RM){ ctx.fillStyle='rgba(230,245,255,.08)';
+    for(let i=0;i<26;i++){ const sx=((i*131-t*160)%(W+30)+W+30)%(W+30)-15, sy=H*0.6+((i*67)%(H*0.38))+Math.sin(t*3+i)*3;
+      ctx.beginPath(); ctx.arc(sx,sy,2+(i%3),0,7); ctx.fill(); } }
 
   // permanent soft vignette (depth cue) — darkens corners, keeps centre readable
   const vig=ctx.createRadialGradient(W/2,H/2,H*0.42,W/2,H/2,H*0.85);
@@ -350,7 +399,7 @@ export function draw(ctx,W,H,s,t,selPlot){
   else if(s.schoolT>0) callout={text:'FISH SCHOOL! KRILL ×1.8', color:'#ffe9a8'};
   else if(s.parasite) callout={text:'PARASITE LATCHED ON!', color:'#ff8a7a'};
   if(callout){
-    ctx.font='900 34px Georgia'; ctx.textAlign='center';
+    ctx.font='700 34px Cinzel,serif'; ctx.textAlign='center';
     ctx.lineWidth=5; ctx.strokeStyle='rgba(6,34,46,.92)';
     ctx.strokeText(callout.text, W*0.355, H*0.30);
     ctx.fillStyle=callout.color; ctx.fillText(callout.text, W*0.355, H*0.30);

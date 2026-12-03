@@ -1,5 +1,7 @@
-// icons.js — hand-drawn inline SVG icon set (24x24, stroke=currentColor).
-// One consistent line style replaces system emoji across HUD, menus and cards.
+// icons.js — MiMo UI Spec v3.0 §4: duotone-lite icon set. Grid 24×24, stroke 1.75,
+// round cap/join, at most ONE filled accent per icon (--bio/--amber/--danger by context),
+// default stroke --ink-2 (via currentColor). 31 spec icons: resources 7, host 4, threats 3,
+// jobs 6, navigation 3, UI/meta 8 (+ legacy building/resource glyphs kept for build menu).
 const P = {
   // --- resources ---
   krill: '<path d="M6 15c-1.5-3 .5-7 4-8.5C13.5 5 18 7 19 10.5c.8 2.8-.8 5.5-3.5 6.5-2 .7-4.5.3-6-1.2"/><path d="M6 15l-2.5 3.5M6 15l1 4M9.5 15.5L8 19.5"/><circle cx="15.5" cy="10" r="1" fill="currentColor" stroke="none"/><path d="M17 6.5c1.5-1.5 3.5-2 5-1.5"/>',
@@ -71,9 +73,36 @@ export const RES_ICON = {krill:'krill',kelp:'kelp',barnacle:'barnacle',water:'wa
   driedKrill:'driedKrill',kelpPaste:'kelpPaste',rope:'rope',thatch:'thatch',
   shellPlate:'shellPlate',ration:'ration',tools:'tools',anchorKit:'anchorKit'};
 
+// --- Spec §4 additions: host 4 / jobs 6 / navigation 3 / UI-meta 8 ---
+Object.assign(P, {
+  'host-heart': '<path d="M2 12h4l2.5-6 4 12L15 12h7"/><circle cx="21" cy="12" r="1.4" fill="var(--bio)" stroke="none"/>',
+  'armor-shell': '<path d="M12 3l7 2.5V12c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V5.5z"/><path d="M8.5 12a3.5 3.5 0 0 1 7 0"/><circle cx="12" cy="15.5" r="1.3" fill="var(--bio)" stroke="none"/>',
+  'growth-sprout': '<path d="M12 21v-8"/><path d="M12 13c0-3.5-2.5-5.5-6.5-5.5 0 4 2 6 6.5 5.5zM12 11c0-3 2-4.8 5.5-4.8 0 3.5-1.8 5.2-5.5 4.8z"/><circle cx="12" cy="19" r="1.2" fill="var(--bio)" stroke="none"/>',
+  'leviathan-eye': '<path d="M2 12c3-5 6.5-7.5 10-7.5S19 7 22 12c-3 5-6.5 7.5-10 7.5S5 17 2 12z"/><circle cx="12" cy="12" r="3.5"/><circle cx="12" cy="12" r="1.4" fill="var(--bio)" stroke="none"/>',
+  'job-gather': '<path d="M12 3v8a5 5 0 0 0 5 5"/><path d="M12 3c2 0 3.5 1.2 4 3"/><circle cx="17" cy="16" r="1.4" fill="var(--amber)" stroke="none"/><path d="M4 21c2.5-1.5 5-1.5 7.5 0M12 21c2.5-1.5 5-1.5 7.5 0"/>',
+  'job-craft': '<path d="M13 4l7 7M10 7l7 7-3.5 3.5a2.1 2.1 0 0 1-3-3z"/><path d="M4 20l3-3"/><circle cx="17.5" cy="6.5" r="1.3" fill="var(--amber)" stroke="none"/>',
+  'job-tend': '<path d="M7 21v-6c0-4 2-7 5-7s5 3 5 7v6"/><path d="M4 21h16"/><circle cx="12" cy="6" r="1.4" fill="var(--bio)" stroke="none"/>',
+  'job-haul': '<path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/><circle cx="12" cy="12" r="1.3" fill="var(--amber)" stroke="none"/>',
+  'job-guard': '<path d="M12 3v13"/><path d="M12 3l3 4-3 4-3-4z"/><path d="M7 21h10M12 16v5"/><circle cx="12" cy="7" r="1.2" fill="var(--danger)" stroke="none"/>',
+  'job-cook': '<path d="M5 11h14v3a6 6 0 0 1-6 6h-2a6 6 0 0 1-6-6z"/><path d="M3 11h18M9 7c0-1.5 1-1.5 1-3M14 7c0-1.5 1-1.5 1-3"/><circle cx="12" cy="15" r="1.3" fill="var(--amber)" stroke="none"/>',
+  'steer-compass': '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5L13.5 13.5 8.5 15.5 10.5 10.5z"/><circle cx="12" cy="12" r="1.3" fill="var(--bio)" stroke="none"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/><circle cx="12" cy="12" r="1.2" fill="var(--amber)" stroke="none"/>',
+  'play-reward': '<circle cx="12" cy="12" r="9"/><path d="M10 8.5v7l6-3.5z" fill="var(--bio)" stroke="none"/>',
+  gear: '<circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',
+  'save-check': '<path d="M4.5 12.5l5 5L19.5 7"/><circle cx="19" cy="5" r="1.3" fill="var(--good)" stroke="none"/>',
+  'star-score': '<path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1L3.2 9.4l6.1-.8z"/><circle cx="12" cy="11" r="1.3" fill="var(--amber)" stroke="none"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  'storm-cloud': '<path d="M6 16a4.5 4.5 0 0 1-.5-9A6 6 0 0 1 17 5.5 4.8 4.8 0 0 1 18.5 15H7"/><path d="M12.5 14L10 19h3l-1.5 3.5" fill="var(--amber)" stroke="none"/>',
+});
+// Spec icon name → glyph (resources use resIcon keys; keep aliases for §4 names)
+export const SPEC_ICONS = ['food','krill','kelp','barnacle','shellPlate','rope','ration',
+  'host-heart','armor-shell','growth-sprout','leviathan-eye','storm-cloud','parasite','skiff',
+  'job-gather','job-craft','job-tend','job-haul','job-guard','job-cook',
+  'steer-compass','anchor','clock','play-reward','pause','sound','mute','gear','save-check','chest','star-score','close'];
+
 export function icon(name, size=18){
   const body = P[name] || P.crate;
-  return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+  return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 }
 export function resIcon(key, size=18){ return icon(RES_ICON[key]||'crate', size); }
 
