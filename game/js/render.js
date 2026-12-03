@@ -90,13 +90,14 @@ export function draw(ctx,W,H,s,t,selPlot){
   ctx.strokeStyle='rgba(255,255,255,.55)'; ctx.lineWidth=3;
   waveLine(ctx,W,H*0.72+bob,t,3,1.6,0);
   if(s.parasite){ ctx.fillStyle='#c94f7c'; const px=W*0.6,py=backY+H*0.16; ctx.beginPath(); ctx.ellipse(px,py,16,9,0.4,0,7); ctx.fill();
-    ctx.fillStyle='#fff'; ctx.font='bold 13px Georgia'; ctx.textAlign='center'; ctx.fillText(`PARASITE ${Math.ceil(s.parasite.t)}s`,px,py-16); }
+    ctx.font='900 24px Georgia'; ctx.textAlign='center'; ctx.lineWidth=5; ctx.strokeStyle='rgba(6,34,46,.92)';
+    ctx.strokeText(`PARASITE ${Math.ceil(s.parasite.t)}s`,px,py-18); ctx.fillStyle='#fff'; ctx.fillText(`PARASITE ${Math.ceil(s.parasite.t)}s`,px,py-18); }
 
   // plots
   for(let i=0;i<s.plots.length;i++){
     const p=s.plots[i]; const r=plotRect(W,H,p); r.y+=bob;
     if(!p.unlocked){ ctx.fillStyle='rgba(20,50,40,.55)'; ctx.fillRect(r.x,r.y,r.w,r.h);
-      ctx.fillStyle='rgba(255,255,255,.5)'; ctx.font='11px Georgia'; ctx.textAlign='center'; ctx.fillText('🌱',r.x+r.w/2,r.y+r.h/2+4); continue; }
+      ctx.fillStyle='rgba(255,255,255,.95)'; ctx.font='13px Georgia'; ctx.textAlign='center'; ctx.fillText('🌱',r.x+r.w/2,r.y+r.h/2+5); continue; }
     ctx.fillStyle = i===selPlot ? '#8a6d3b' : '#6b5433';
     ctx.fillRect(r.x,r.y,r.w,r.h);
     ctx.strokeStyle= i===selPlot ? '#ffd98a':'rgba(0,0,0,.4)'; ctx.lineWidth= i===selPlot?3:1; ctx.strokeRect(r.x,r.y,r.w,r.h);
@@ -108,7 +109,7 @@ export function draw(ctx,W,H,s,t,selPlot){
       if(p.staff.length){ ctx.fillStyle='#ffd98a'; ctx.font='bold 11px Georgia'; ctx.fillText('👷'.repeat(p.staff.length), r.x+r.w/2, r.y+r.h-3); }
       if(p.building==='brazier'){ ctx.fillStyle='rgba(255,150,50,.25)'; ctx.beginPath(); ctx.arc(r.x+r.w/2,r.y+r.h/2,r.w*0.9,0,7); ctx.fill(); }
     } else {
-      ctx.fillStyle='rgba(255,255,255,.35)'; ctx.font='11px Georgia'; ctx.textAlign='center'; ctx.fillText('empty plot',r.x+r.w/2,r.y+r.h/2+4);
+      ctx.fillStyle='rgba(255,255,255,.88)'; ctx.font='bold 12px Georgia'; ctx.textAlign='center'; ctx.fillText('empty plot',r.x+r.w/2,r.y+r.h/2+4);
     }
   }
 
@@ -121,7 +122,9 @@ export function draw(ctx,W,H,s,t,selPlot){
     const bio=s.nodes[k].bio;
     ctx.fillStyle='rgba(0,0,0,.5)'; ctx.fillRect(nx-22,ny+6,44,6);
     ctx.fillStyle= bio<15?'#e85d4f':'#7be0a3'; ctx.fillRect(nx-22,ny+6,44*bio/100,6);
-    ctx.fillStyle='#fff'; ctx.font='bold 11px Georgia'; ctx.fillText(`${k} ×${s.harvestAssign[k]||0}`,nx,ny+24); ctx.font='26px serif';
+    ctx.font='bold 12px Georgia'; const nl=`${k} ×${s.harvestAssign[k]||0}`; const nw=ctx.measureText(nl).width;
+    ctx.fillStyle='rgba(6,34,46,.82)'; ctx.fillRect(nx-nw/2-5,ny+12,nw+10,17);
+    ctx.fillStyle='#fff'; ctx.fillText(nl,nx,ny+25); ctx.font='26px serif';
   }
 
   // colonists walking the back
@@ -130,9 +133,10 @@ export function draw(ctx,W,H,s,t,selPlot){
     ctx.fillStyle = c.sick>50 ? '#b8a24a' : '#f2c14e';
     ctx.beginPath(); ctx.arc(cx,cy-12,5,0,7); ctx.fill();
     ctx.fillStyle='#31587a'; ctx.fillRect(cx-4,cy-8,8,10);
-    ctx.font='bold 11px Georgia'; ctx.textAlign='center';
-    ctx.lineWidth=3; ctx.strokeStyle='rgba(255,255,255,.9)'; ctx.strokeText(c.name,cx,cy-22);
-    ctx.fillStyle='#0b2a3a'; ctx.fillText(c.name,cx,cy-22);
+    ctx.font='bold 12px Georgia'; ctx.textAlign='center';
+    const nameY=cy-22-(c.id%3)*11;
+    ctx.lineWidth=3; ctx.strokeStyle='rgba(255,255,255,.92)'; ctx.strokeText(c.name,cx,nameY);
+    ctx.fillStyle='#0b2a3a'; ctx.fillText(c.name,cx,nameY);
     if(c.task==='work') ctx.fillText('⚒',cx+10,cy-8);
     else if(c.task==='harvest') ctx.fillText('🧺',cx+10,cy-8);
   }
@@ -140,12 +144,12 @@ export function draw(ctx,W,H,s,t,selPlot){
   // floating numbers (harvest/production/goal)
   if(s.fx) for(const f of s.fx){
     let fx2=W*0.5, fy=H*0.4;
-    if(f.plotIdx!=null && s.plots[f.plotIdx]){ const r=plotRect(W,H,s.plots[f.plotIdx]); fx2=r.x+r.w/2; fy=r.y-6; }
+    if(f.plotIdx!=null && s.plots[f.plotIdx]){ const r=plotRect(W,H,s.plots[f.plotIdx]); fx2=r.x+r.w/2+(f.plotIdx%2?30:-30); fy=r.y-30; }
     else if(f.kind==='feed'){ fx2=W*0.5; fy=H*0.3; }
-    fy-=f.t*26;
+    fy-=f.t*34;
     ctx.globalAlpha=Math.max(0,1-f.t/1.6);
-    ctx.font='bold 15px Georgia'; ctx.textAlign='center';
-    ctx.lineWidth=3; ctx.strokeStyle='rgba(6,34,46,.85)'; ctx.strokeText(f.text,fx2,fy);
+    ctx.font='900 24px Georgia'; ctx.textAlign='center';
+    ctx.lineWidth=4; ctx.strokeStyle='rgba(6,34,46,.9)'; ctx.strokeText(f.text,fx2,fy);
     ctx.fillStyle='#ffe9a8'; ctx.fillText(f.text,fx2,fy);
     ctx.globalAlpha=1;
   }
@@ -168,12 +172,16 @@ export function draw(ctx,W,H,s,t,selPlot){
     ctx.fillStyle=vg; ctx.fillRect(0,0,W,H);
   }
 
-  // biome banner with progress + visited count
-  ctx.fillStyle='rgba(6,34,46,.8)'; ctx.fillRect(W*0.33,H*0.02,W*0.34,40);
-  ctx.strokeStyle='#c9a86a'; ctx.strokeRect(W*0.33,H*0.02,W*0.34,40);
-  ctx.fillStyle='#ffd98a'; ctx.font='bold 16px Georgia'; ctx.textAlign='center';
-  ctx.fillText(`${b.name} · DAY ${s.day} · BIOME ${(s.visited||[0]).length}/7`, W*0.5, H*0.02+17);
-  const prog=(s.biomeDay + s.dayT/60)/4;
-  ctx.fillStyle='rgba(255,255,255,.25)'; ctx.fillRect(W*0.36,H*0.02+24,W*0.28,6);
-  ctx.fillStyle='#7be0a3'; ctx.fillRect(W*0.36,H*0.02+24,W*0.28*Math.min(1,prog),6);
+  // event callout — big frozen shout, readable at thumbnail size (centered in the open sea area, clear of the side panel)
+  let callout=null;
+  if(s.won) callout={text:'THE CALM BEYOND!', color:'#9fe8d8'};
+  else if(s.bigStormWarn) callout={text:'GREAT STORM TOMORROW!', color:'#ffd98a'};
+  else if(s.schoolT>0) callout={text:'FISH SCHOOL! KRILL ×1.8', color:'#ffe9a8'};
+  else if(s.parasite) callout={text:'PARASITE LATCHED ON!', color:'#ff8a7a'};
+  if(callout){
+    ctx.font='900 34px Georgia'; ctx.textAlign='center';
+    ctx.lineWidth=5; ctx.strokeStyle='rgba(6,34,46,.92)';
+    ctx.strokeText(callout.text, W*0.355, H*0.30);
+    ctx.fillStyle=callout.color; ctx.fillText(callout.text, W*0.355, H*0.30);
+  }
 }

@@ -26,11 +26,12 @@ export function refreshBuildMenu(s, selType){
 }
 export function refreshHud(s){
   const b=biome(s);
-  const items=[['🦐',s.res.krill],['🌿',s.res.kelp],['🐚',s.res.barnacle],['🍽️ FOOD',foodTotal(s)],['💧',s.res.water],
+  const items=[['🦐',s.res.krill],['🌿',s.res.kelp],['🐚',s.res.barnacle],['💧',s.res.water],
     ['🧶',s.res.rope],['🛖',s.res.thatch],['🛡️',s.res.shellPlate],['🍲',s.res.ration],['🔧',s.res.tools],['⚓',s.res.anchorKit]];
   $('resbar').innerHTML =
     items.map(([ic,v])=>`<span>${ic} <b>${fmt(v)}</b></span>`).join('') +
-    `<span>🐋 HOST <b>${Math.round(s.host.health)}</b> armor <b>${Math.round(s.host.armor)}</b></span>` +
+    `<span>🍽️ FOOD <b class="hero-num">${fmt(foodTotal(s))}</b></span>` +
+    `<span>🐋 HOST <b class="hero-num">${Math.round(s.host.health)}</b> armor <b>${Math.round(s.host.armor)}</b></span>` +
     `<span>👥 <b>${s.colonists.length}/${housing(s)}</b></span>` +
     `<span>📅 DAY <b>${s.day}</b> · ${b.name} (${BIOME_DAYS-s.biomeDay}d left)</span>` +
     `<span>🌱 growth <b>${Math.floor(s.host.growth)}/500</b></span>` +
