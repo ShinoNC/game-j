@@ -1,10 +1,10 @@
 // main.js — boot, game loop, input wiring for Leviathan's Wake.
-import {freshState, BUILDINGS} from './state.js';
-import {tick, tryBuild, demolish, assignStaff, setJob, steerTo, log, foodTotal, tryUpgrade, applyLaw} from './sim.js';
+import {freshState, BUILDINGS, HOOKS_AFTER, scoreOf} from './state.js';
+import {tick, tryBuild, demolish, assignStaff, setJob, steerTo, log, foodTotal, tryUpgrade, applyLaw, feedLeviathan, claimChest, reviveColonist} from './sim.js';
 import {draw, plotAt} from './render.js';
-import {buildMenu, refreshBuildMenu, refreshHud, refreshSide, showModal, steerModal, lawModal} from './ui.js';
+import {buildMenu, refreshBuildMenu, refreshHud, refreshSide, refreshBottomBar, showModal, steerModal, lawModal, scoreCardHtml, awayModal} from './ui.js';
 import {saveGame, loadGame, hasSave} from './save.js';
-import {blip, chord, alarm, setMuted, isMuted} from './audio.js';
+import {blip, chord, alarm, crescendo, roar, fanfare, setMuted, isMuted} from './audio.js';
 import {runSelfTests} from './selftest.js';
 import {staged, warmup} from './shots.js';
 
@@ -17,18 +17,37 @@ const params=new URLSearchParams(location.search);
 const shotN=+params.get('shot')||0;
 let S=null, selPlot=-1, selType=null, t=0, lastSave=0, started=false;
 
-function startGame(seed, daily){
-  S=freshState(seed); S.daily=!!daily;
+function startGame(seed, daily, ng=0){
+  S=freshState(seed, ng); S.daily=!!daily;
   if(daily){ S.biomeIdx=seed%7; log(S,'📅 Daily Migration — same sea for every captain today.'); }
+  if(ng) log(S,`🔁 New Game+${ng}: host max ${100+30*ng}, armor ${60+15*ng}, yields +${50*ng}%.`);
   document.getElementById('title').style.display='none';
   started=true; chord();
   log(S,'Welcome aboard the Leviathan. Feed your crew — and the beast.');
 }
 function dailySeed(){ const d=new Date(); return +(d.getFullYear()+''+(d.getMonth()+1)+''+d.getDate()); }
+function bestScore(seed){ try{ return +localStorage.getItem('lw-best-'+seed)||null; }catch(e){ return null; } }
+function saveBest(seed,sc){ try{ const b=bestScore(seed); if(b==null||sc>b) localStorage.setItem('lw-best-'+seed, sc); }catch(e){} }
+function fakeAd(done){ // simulated midgame placement (real SDK ad at registration)
+  const el=document.getElementById('adfake'); el.style.display='flex';
+  S.hooks.midgame=(S.hooks.midgame||0)+1;
+  setTimeout(()=>{ el.style.display='none'; done&&done(); }, 1200);
+}
 
 document.getElementById('btnNew').onclick=()=>startGame((Math.random()*1e9)|0,false);
 document.getElementById('btnDaily').onclick=()=>startGame(dailySeed(),true);
-document.getElementById('btnContinue').onclick=()=>{ const s=loadGame(); if(s){ S=s; document.getElementById('title').style.display='none'; started=true; } };
+document.getElementById('btnContinue').onclick=()=>{ const s=loadGame(); if(s){ S=s; document.getElementById('title').style.display='none'; started=true;
+  // "While you were away": capped offline progress, 3 events
+  const awayH=Math.min(4, Math.max(0,(Date.now()-(S._savedAt||Date.now()))/3600000));
+  if(awayH>0.05){
+    const krill=Math.floor(awayH*30), kelp=Math.floor(awayH*18);
+    S.res.krill+=krill; S.res.kelp+=kelp;
+    const events=[`Harvest crews gathered +${krill} krill and +${kelp} kelp.`,
+      `The Leviathan rested: host health steady at ${Math.round(S.host.health)}.`,
+      S.storm?`A storm Lv${S.storm.level} is still approaching — ${Math.ceil(S.storm.t)}s!`:'The sea stayed calm. No storms while you slept.'];
+    awayModal(events, ()=>{});
+  }
+} };
 if(!hasSave()) document.getElementById('btnContinue').disabled=true;
 
 buildMenu(type=>{ selType=type; blip(700); if(selPlot>=0) doBuild(); });
@@ -41,6 +60,17 @@ cv.addEventListener('click',e=>{
   if(!started) return;
   const r=cv.getBoundingClientRect();
   const x=(e.clientX-r.left)*(W/r.width), y=(e.clientY-r.top)*(H/r.height);
+  // onboarding taps: barnacle node (right) scrapes; host body feeds
+  const nodeY=H*0.62;
+  if(Math.abs(x-W*0.86)<44 && Math.abs(y-nodeY)<44){
+    S.res.barnacle+=2; S.host.armor=Math.max(12,S.host.armor-1); blip(520,.08);
+    if((S.tut||0)===0) S.tut=1;
+    log(S,'🐚 Scraped +2 barnacle (armor −1).'); return;
+  }
+  if(y>H*0.5 && y<H*0.95 && x>W*0.1 && x<W*0.9 && plotAt(W,H,x,y,S.plots)<0){
+    if(feedLeviathan(S)){ chord(); if((S.tut||0)===1) S.tut=2; } else blip(180,.15,'square');
+    return;
+  }
   const idx=plotAt(W,H,x,y,S.plots);
   if(idx>=0){ selPlot=idx; blip(600,.05); if(selType && !S.plots[idx].building) doBuild(); }
   else selPlot=-1;
@@ -61,11 +91,19 @@ const cb={
   harvest:(k,d)=>{ S.harvestAssign[k]=Math.max(0,Math.min(6,(S.harvestAssign[k]||0)+d)); blip(650,.05); },
   job:(id,job)=>{ setJob(S,id,job); blip(650,.05); },
   hook:kind=>{
-    // Monetization hook (simulated rewarded ad — real SDK ad goes here at registration).
-    if(kind==='depth'){ S.res.krill+=40; log(S,'💥 Depth Charge! +40 krill surfaced.'); }
-    else { S.host.health=Math.min(100,S.host.health+10); S.colonists.forEach(c=>c.mood=Math.min(100,c.mood+10)); log(S,'🎵 Leviathan Song soothes host and crew.'); }
+    // Monetization hooks (simulated rewarded ads — real SDK ads at registration). None in the first 180s.
+    if((S.playT||0)<HOOKS_AFTER){ log(S,'Hooks unlock after 3:00 of play.'); return; }
+    S.hooks[kind]=(S.hooks[kind]||0)+1;
+    if(kind==='depth'){ if(S.skiff){ S.skiff=null; log(S,'💥 Depth Charge! Skiff driven off.'); } else { S.res.krill+=40; log(S,'💥 Depth Charge! +40 krill surfaced.'); } }
+    else if(kind==='foodCrate'){ S.res.driedKrill+=25; S.res.ration+=8; log(S,'📦 Food Crate: +25 dried krill, +8 rations.'); }
+    else if(kind==='warmFront'){ S.host.armor=Math.min(100,S.host.armor+15); log(S,'🌡️ Warm Front: armor +15.'); }
+    else if(kind==='revive'){ if(reviveColonist(S)) log(S,'💚 Revive used (1/day).'); else log(S,'Revive already used today.'); }
+    else { S.host.health=Math.min(100+30*(S.ng||0),S.host.health+10); S.colonists.forEach(c=>c.mood=Math.min(100,c.mood+10)); log(S,'🎵 Leviathan Song soothes host and crew.'); }
     chord();
   },
+  feed:()=>{ if(feedLeviathan(S)){ chord(); if((S.tut||0)===1) S.tut=2; } else blip(180,.15,'square'); },
+  pause:()=>{ S.paused=!S.paused; blip(500,.05); },
+  focusBuild:()=>{ document.getElementById('buildmenu').scrollIntoView({block:'nearest'}); blip(600,.05); },
 };
 
 function colonistMotion(dt){
@@ -79,7 +117,11 @@ function colonistMotion(dt){
   }
 }
 
-let last=performance.now(), uiT=0;
+// Session safety: blur / tab-hide auto-pauses and saves.
+addEventListener('blur',()=>{ if(started&&S&&!S.over){ S.paused=true; saveGame(S); } });
+document.addEventListener('visibilitychange',()=>{ if(document.hidden && started&&S){ S.paused=true; saveGame(S); } });
+
+let last=performance.now(), uiT=0, prevStorm=false, prevSurvived=false;
 function frame(now){
   requestAnimationFrame(frame);
   const dt=Math.min(0.1,(now-last)/1000); last=now; t+=dt;
@@ -87,14 +129,27 @@ function frame(now){
     if(!shotN) tick(S,dt);
     colonistMotion(dt);
     draw(ctx,W,H,S,t,selPlot);
+    // storm feel: crescendo at telegraph start, roar + fanfare at impact
+    if(S.storm && !prevStorm) crescendo();
+    if(!S.storm && prevStorm && S.survivedT>0){ roar(); fanfare(); }
+    prevStorm=!!S.storm;
     uiT+=dt;
-    if(uiT>0.25){ uiT=0; refreshHud(S); refreshBuildMenu(S,selType); refreshSide(S,selPlot,cb); }
-    if(S.event && S.event.type==='steer' && !S._steerShown){ S._steerShown=true; steerModal(S,(idx,pay)=>{ S._steerShown=false; steerTo(S,idx,pay); }); }
+    if(uiT>0.25){ uiT=0; refreshHud(S); refreshBuildMenu(S,selType); refreshSide(S,selPlot,cb); refreshBottomBar(S,selPlot,cb); }
+    if(S.event && S.event.type==='steer' && !S._steerShown){ S._steerShown=true;
+      const openSteer=()=>steerModal(S,(idx,pay)=>{ S._steerShown=false; steerTo(S,idx,pay); saveGame(S); /* biome checkpoint */ },
+        (doubled)=>{ claimChest(S,doubled); if(doubled) S.hooks.doubleChest=(S.hooks.doubleChest||0)+1; chord(); openSteer(); });
+      if((S.playT||0)>=HOOKS_AFTER) fakeAd(openSteer); else openSteer(); }
     if(S.lawChoice && !S._lawShown){ S._lawShown=true; S.paused=true; lawModal(S,law=>{ S._lawShown=false; applyLaw(S,law); }); }
+    if(S.won && !S._winShown){ S._winShown=true; fanfare();
+      const sc=scoreOf(S); saveBest(S.seed,sc);
+      showModal('🏆 THE CALM BEYOND', scoreCardHtml(S,bestScore(S.seed)),
+        [['SAIL ON (endless)',()=>{}],['NEW GAME+'+((S.ng||0)+1),()=>startGame(S.seed,S.daily,(S.ng||0)+1)],['NEW MIGRATION',()=>location.reload()]]); }
     if(S.over && !S._overShown){ S._overShown=true; alarm();
-      showModal('🌊 THE WAKE ENDS', `<div class="big">The colony lasted ${S.day} days across ${S.stats.biomes+1} biomes.</div><p>Harvested ${Math.floor(S.stats.harvested)} · Produced ${Math.floor(S.stats.produced)} · Storms ${S.stats.storms} · Dives ${S.stats.dives||0}</p>`,
-        [['NEW MIGRATION',()=>location.reload()]]); }
-    if(!shotN && now-lastSave>8000){ lastSave=now; saveGame(S); }
+      const sc=scoreOf(S); saveBest(S.seed,sc);
+      const showEnd=()=>showModal('🌊 THE WAKE ENDS', scoreCardHtml(S,bestScore(S.seed)),
+        [['NEW MIGRATION',()=>location.reload()],['NEW GAME+'+((S.ng||0)+1),()=>startGame(S.seed,S.daily,(S.ng||0)+1)]]);
+      if((S.playT||0)>=HOOKS_AFTER) fakeAd(showEnd); else showEnd(); }
+    if(!shotN && now-lastSave>30000){ lastSave=now; saveGame(S); } // auto-save 30s
   } else {
     // title backdrop: idle leviathan scene
     if(!S) S=freshState(42);

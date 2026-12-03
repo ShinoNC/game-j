@@ -1,5 +1,5 @@
 // ui.js — DOM HUD, build menu, side panel, modals.
-import {BUILDINGS, RES_LABEL, BIOMES, JOBS, BIOME_DAYS, TRAITS} from './state.js';
+import {BUILDINGS, RES_LABEL, BIOMES, JOBS, BIOME_DAYS, TRAITS, hostMax, HOST_REGEN, unlocked, unlockHint, scoreOf, HOOKS_AFTER} from './state.js';
 import {canAfford, foodTotal, housing, warnings, biome, goalProgress, nextHint, traitOf, upgradeCost} from './sim.js';
 
 const $=id=>document.getElementById(id);
@@ -19,9 +19,12 @@ export function buildMenu(onBuild){
 }
 export function refreshBuildMenu(s, selType){
   document.querySelectorAll('#buildbtns button').forEach(btn=>{
-    const b=BUILDINGS[btn.dataset.type];
-    btn.disabled=!canAfford(s,b.cost);
-    btn.classList.toggle('sel', btn.dataset.type===selType);
+    const key=btn.dataset.type, b=BUILDINGS[key];
+    const un=unlocked(s,key);
+    btn.disabled=!un || !canAfford(s,b.cost);
+    btn.classList.toggle('sel', key===selType);
+    btn.innerHTML= un ? `${b.icon} ${b.name}<small>${Object.entries(b.cost).map(([k,v])=>`${v} ${RES_LABEL[k]}`).join(' · ')||'free'}</small>`
+                      : `🔒 ${b.name}<small>${unlockHint(key)}</small>`;
   });
 }
 export function refreshHud(s){
@@ -31,16 +34,28 @@ export function refreshHud(s){
   $('resbar').innerHTML =
     items.map(([ic,v])=>`<span>${ic} <b>${fmt(v)}</b></span>`).join('') +
     `<span>🍽️ FOOD <b class="hero-num">${fmt(foodTotal(s))}</b></span>` +
-    `<span>🐋 HOST <b class="hero-num">${Math.round(s.host.health)}</b> armor <b>${Math.round(s.host.armor)}</b></span>` +
+    `<span>🐋 HOST <b class="hero-num">${Math.round(s.host.health)}/${hostMax(s)}</b> · +${HOST_REGEN}/day · armor <b>${Math.round(s.host.armor)}</b></span>` +
     `<span>👥 <b>${s.colonists.length}/${housing(s)}</b></span>` +
     `<span>📅 DAY <b>${s.day}</b> · ${b.name} (${BIOME_DAYS-s.biomeDay}d left)</span>` +
     `<span>🌱 growth <b>${Math.floor(s.host.growth)}/500</b></span>` +
     (s.laws&&s.laws.length?`<span>📜 <b>${s.laws.length}</b> laws</span>`:'') +
     (()=>{ const g=goalProgress(s); return g?`<span>🎯 ${g.text} <b>${g.have}/${g.need}</b></span>`:''; })();
   const nx=document.getElementById('next'); if(nx) nx.textContent=nextHint(s);
+  // biome timeline: 7 pinned cells
+  const tl=document.getElementById('timeline');
+  if(tl) tl.innerHTML=BIOMES.map((bb,i)=>{
+    const cls=i===s.biomeIdx?'cell cur':((s.visited||[]).includes(i)?'cell done':'cell');
+    const sub=i===s.biomeIdx?`day ${s.biomeDay+1}/${BIOME_DAYS}`:((s.visited||[]).includes(i)?'visited':bb.hazard);
+    return `<div class="${cls}">${bb.name}<small>${sub}</small></div>`;
+  }).join('');
+  // chapter card (1.5s)
+  const ch=document.getElementById('chapter');
+  if(ch){ if(s.chapter){ ch.style.display='flex'; document.getElementById('chName').textContent=s.chapter.name.toUpperCase(); } else ch.style.display='none'; }
   const tt=document.getElementById('tut');
-  if(tt){ const steps=['1️⃣ BUILD: pick a building below, then click a plot on the back.','2️⃣ STAFF: click the building, press + to assign a worker.','3️⃣ FEED: staff a Feed Trough so the Leviathan stays healthy and grows land.'];
-    if((s.tut||0)<3){ tt.style.display='block'; tt.textContent='TUTORIAL '+steps[s.tut||0]; } else tt.style.display='none'; }
+  if(tt){ const steps=['1️⃣ TAP the 🐚 Barnacle node (right side) to scrape building material.','2️⃣ TAP "Feed Host" in the bottom bar (or tap the beast) — a fed host grows new land!'];
+    if((s.tut||0)<2){ tt.style.display='block'; tt.innerHTML='TUTORIAL '+steps[s.tut||0]+' <button id="tutSkip" style="font-size:12px;padding:2px 8px">Skip</button>';
+      const sk=document.getElementById('tutSkip'); if(sk) sk.onclick=()=>{ s.tut=2; }; }
+    else tt.style.display='none'; }
   const w=warnings(s);
   const wel=$('warn');
   if(w.length){ wel.style.display='block'; wel.textContent='⚠️ '+w[0]; } else wel.style.display='none';
@@ -71,17 +86,47 @@ export function refreshSide(s, selPlot, cb){
   for(const k of ['krill','kelp','barnacle']){
     html+=`<div class="crow"><span>${RES_LABEL[k]} ×${s.harvestAssign[k]}</span><span><button data-h="${k}|-1">−</button> <button data-h="${k}|1">+</button></span></div>`;
   }
-  html+='<div style="margin-top:6px"><b>Colonists</b></div>';
+  html+='<div style="margin-top:6px"><b>Colonists</b> <small>(scroll →)</small></div><div id="roster">';
   for(const c of s.colonists){
     const tr=traitOf(c);
-    html+=`<div class="crow" title="${tr.desc}"><span>${c.name} · ${tr.name} · skill ${c.skill||1} · mood ${c.mood}${c.sick>30?' 🤒':''}</span><select data-job="${c.id}">${JOBS.map(j=>`<option ${j===c.job?'selected':''}>${j}</option>`).join('')}</select></div>`;
+    html+=`<div class="rcard" title="${tr.desc}"><b>${c.name}${c.sick>30?' 🤒':''}</b>${tr.name}<br>skill ${c.skill||1} · mood ${c.mood}<br>🍽${Math.round(c.food)} 💧${Math.round(c.water)}<select data-job="${c.id}">${JOBS.map(j=>`<option ${j===c.job?'selected':''}>${j}</option>`).join('')}</select></div>`;
   }
-  html+=`<div style="margin-top:6px"><button id="hookDepth">💥 Depth Charge (rewarded hook)</button> <button id="hookSong">🎵 Leviathan Song (rewarded hook)</button></div>`;
+  html+='</div>';
+  const hooksOn=(s.playT||0)>=HOOKS_AFTER;
+  html+=`<div style="margin-top:6px">`+
+    (s.skiff?`<button id="hookDepth">💥 Depth Charge — repel skiff! (rewarded)</button> `:'')+
+    (s.storm?`<button id="hookFood">📦 Food Crate +40 (rewarded)</button> <button id="hookWarm">🌡️ Warm Front +armor (rewarded)</button> `:'')+
+    (s.lastDead && s.reviveDay!==s.day?`<button id="hookRevive">💚 Revive ${s.lastDead.name} (1/day)</button> `:'')+
+    `<button id="hookSong">🎵 Leviathan Song (rewarded)</button></div>`+
+    (hooksOn?'':`<div><small>Rewarded hooks unlock after 3:00 of play (${Math.max(0,Math.ceil(HOOKS_AFTER-(s.playT||0)))}s left).</small></div>`);
   el.innerHTML=html;
   el.querySelectorAll('[data-h]').forEach(btn=>btn.onclick=()=>{ const [k,d]=btn.dataset.h.split('|'); cb.harvest(k,+d); });
   el.querySelectorAll('[data-job]').forEach(sel=>sel.onchange=()=>cb.job(+sel.dataset.job, sel.value));
-  $('hookDepth').onclick=()=>cb.hook('depth');
+  const hd=$('hookDepth'); if(hd) hd.onclick=()=>cb.hook('depth');
+  const hf=$('hookFood'); if(hf) hf.onclick=()=>cb.hook('foodCrate');
+  const hw=$('hookWarm'); if(hw) hw.onclick=()=>cb.hook('warmFront');
+  const hr=$('hookRevive'); if(hr) hr.onclick=()=>cb.hook('revive');
   $('hookSong').onclick=()=>cb.hook('song');
+}
+// Bottom bar: 3 contextual buttons (change with selection / situation).
+export function refreshBottomBar(s, selPlot, cb){
+  const el=document.getElementById('bottombar'); if(!el) return;
+  let btns;
+  const p=selPlot>=0?s.plots[selPlot]:null;
+  if(p && p.building){
+    btns=[['👷 Staff +',()=>cb.staff(1)],['👷 Staff −',()=>cb.staff(-1)],[(p.level||1)<2?'⬆ Upgrade Lv2':'🗑 Demolish',()=>(p.level||1)<2?cb.upgrade():cb.demolish()]];
+  } else if(p && p.unlocked){
+    btns=[['🏗 Build here (menu ↓)',()=>cb.focusBuild()],['🐋 Feed Host (−30 food)',()=>cb.feed()],['🦐 Harvest +',()=>cb.harvest('krill',1)]];
+  } else if(s.skiff){
+    btns=[['💥 Depth Charge!',()=>cb.hook('depth')],['🐋 Feed Host',()=>cb.feed()],['⏸ Pause',()=>cb.pause()]];
+  } else {
+    btns=[['🐋 Feed Host (−30 food)',()=>cb.feed()],['🦐 Harvest +',()=>cb.harvest('krill',1)],['⏸ Pause',()=>cb.pause()]];
+  }
+  const key=btns.map(b=>b[0]).join('|');
+  if(el.dataset.key!==key){
+    el.dataset.key=key; el.innerHTML='';
+    btns.forEach(([label,fn])=>{ const b=document.createElement('button'); b.textContent=label; b.onclick=fn; el.appendChild(b); });
+  }
 }
 export function showModal(title, bodyHtml, buttons){
   $('mTitle').textContent=title; $('mBody').innerHTML=bodyHtml;
@@ -96,13 +141,38 @@ export function lawModal(s, onLaw){
      <p><b>${a.name}</b> — ${a.desc}<br><b>${b.name}</b> — ${b.desc}</p>`,
     [[a.name,()=>onLaw(a)],[b.name,()=>onLaw(b)],['No law yet',()=>onLaw(null)]]);
 }
-export function steerModal(s, onSteer){
+function biomePreview(i){
+  const b=BIOMES[i];
+  const y=Object.entries(b.yields).map(([k,v])=>`${k} ×${v}`).join(' · ');
+  return `<b>${b.name}</b> — ${b.desc}<br><small>Yields: ${y} · Hazard: ${b.hazard}</small>`;
+}
+export function steerModal(s, onSteer, onChest){
   const [a,b]=s.nextBiomes;
+  const chestHtml=s.chest?`<p>🎁 <b>Biome chest</b> for surviving: ${Object.entries(s.chest).filter(([k])=>k!=='doubled').map(([k,v])=>`+${v} ${k}`).join(', ')}.</p>`:'';
+  const btns=[];
+  if(s.chest && onChest){
+    btns.push(['🎁 Claim chest',()=>onChest(false)]);
+    if((s.playT||0)>=HOOKS_AFTER) btns.push(['🎁×2 Double chest (rewarded)',()=>onChest(true)]);
+  }
+  btns.push([`Steer → ${BIOMES[a].name} (−20 food, 65%)`,()=>onSteer(a,true)]);
+  btns.push([`Steer → ${BIOMES[b].name} (−20 food, 65%)`,()=>onSteer(b,true)]);
+  btns.push(['Let the beast choose (free, 50/50)',()=>onSteer(Math.random()<0.5?a:b,false)]);
   showModal('🧭 CHOOSE THE NEXT BIOME',
     `<div class="big">Leaving ${s.summary?s.summary.from:''} — host health ${s.summary?s.summary.health:''}, crew ${s.summary?s.summary.pop:''}.</div>
-     <p>Steering costs <b>20 food</b>. Without steering, the Leviathan chooses at random (50/50).</p>
-     <p><b>${BIOMES[a].name}</b> — ${BIOMES[a].desc}<br><b>${BIOMES[b].name}</b> — ${BIOMES[b].desc}</p>`,
-    [[`Steer → ${BIOMES[a].name} (−20 food)`,()=>onSteer(a,true)],
-     [`Steer → ${BIOMES[b].name} (−20 food)`,()=>onSteer(b,true)],
-     ['Let the beast choose (free)',()=>onSteer(Math.random()<0.5?a:b,false)]]);
+     ${chestHtml}
+     <p>Paid steering: <b>65%</b> the beast follows your course, <b>35%</b> it veers to the other biome. Free = 50/50.</p>
+     <p>${biomePreview(a)}<br><br>${biomePreview(b)}</p>`,
+    btns);
+}
+export function scoreCardHtml(s, best){
+  const sc=scoreOf(s);
+  return `<div class="big">SCORE ${sc.toLocaleString('en-US')}</div>
+    <p>Biomes visited ${(s.visited||[0]).length} × 1000 · Host HP ${Math.round(s.host.health)} × 10 · Day ${s.day}<br>
+    Best (this seed): ${best!=null?best.toLocaleString('en-US'):'—'}${s.ng?` · NG+${s.ng}`:''}</p>
+    <p>Harvested ${Math.floor(s.stats.harvested)} · Produced ${Math.floor(s.stats.produced)} · Storms ${s.stats.storms} · Dives ${s.stats.dives||0}</p>`;
+}
+export function awayModal(events, onOk){
+  showModal('🌊 WHILE YOU WERE AWAY',
+    `<p>The Leviathan swam on without you:</p>`+events.map(e=>`<p>• ${e}</p>`).join(''),
+    [['BACK TO THE WAKE',onOk]]);
 }

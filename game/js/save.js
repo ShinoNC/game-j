@@ -2,7 +2,7 @@
 import {VERSION} from './state.js';
 const KEY='leviathans-wake-save-v'+VERSION;
 export function saveGame(s){
-  try{ const {feed,...rest}=s; localStorage.setItem(KEY, JSON.stringify({...rest, feed:feed.slice(0,4)})); return true; }catch(e){ return false; }
+  try{ const {feed,...rest}=s; localStorage.setItem(KEY, JSON.stringify({...rest, feed:feed.slice(0,4), _savedAt:Date.now()})); return true; }catch(e){ return false; }
 }
 export function loadGame(){
   try{ const raw=localStorage.getItem(KEY); if(!raw) return null;

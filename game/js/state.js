@@ -1,10 +1,19 @@
 // state.js — constants + fresh game state for Leviathan's Wake.
-export const VERSION = 3;
-export const DAY_SECONDS = 60;          // 1 game day at x1
-export const BIOME_DAYS = 4;            // ~4 minutes per biome
+export const VERSION = 4;
+export const DAY_SECONDS = 105;         // 1 game day at x1 (MiMo round 1)
+export const BIOME_DAYS = 4;            // 4 days per biome
 export const COLS = 10, ROWS = 2;       // plots along the back
 export const START_PLOTS = 8;
 export const GROWTH_PER_ZONE = 500;     // host health earned -> +1 plot
+export const HOST_MAX_BASE = 100;       // NG+: +30 per level
+export const HOST_REGEN = 2;            // health regained per day
+export const ARMOR_FLOOR = 12;          // armor never drops below this
+export const ARMOR_BASE = 60;           // NG+: +15 per level
+export const STORM_TELEGRAPH = 20;      // seconds of warning before a storm hits
+export const PARASITE_TELEGRAPH = 20;   // seconds of warning before a parasite latches
+export const HOOKS_AFTER = 180;         // no ad hooks in the first 180s of play
+export function hostMax(s){ return HOST_MAX_BASE + 30*(s.ng||0); }
+export function scoreOf(s){ return (s.visited||[0]).length*1000 + Math.round(s.host.health)*10 + s.day; }
 
 export const RES = ['krill','kelp','barnacle','driedKrill','rope','thatch','shellPlate','kelpPaste','ration','tools','anchorKit','water'];
 export const RES_LABEL = {krill:'Krill',kelp:'Kelp',barnacle:'Barnacle',driedKrill:'Dried Krill',rope:'Rope',thatch:'Thatch',shellPlate:'Shell Plate',kelpPaste:'Kelp Paste',ration:'Ration Block',tools:'Metal Tools',anchorKit:'Anchor Kit',water:'Fresh Water'};
@@ -68,7 +77,25 @@ export const FINAL_SEA = 'The Calm Beyond';
 
 export function mulberry32(seed){let a=seed>>>0;return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
 
-export function freshState(seed){
+// Building unlocks: only the first 3 are available at start; the rest unlock gradually.
+export const UNLOCKS = {
+  tent:null, rack:null, trough:null,
+  loom:{day:2}, shell:{day:3}, brazier:{day:4}, galley:{day:5}, cistern:{day:6},
+  vat:{biome:1}, vent:{biome:3}, anchor:{biome:4}, tower:{biome:6},
+};
+export function unlocked(s,key){
+  const u=UNLOCKS[key]; if(!u) return true;
+  if(u.day!=null) return s.day>=u.day;
+  if(u.biome!=null) return (s.visited||[0]).includes(u.biome) || s.biomeIdx===u.biome;
+  return true;
+}
+export function unlockHint(key){
+  const u=UNLOCKS[key]; if(!u) return '';
+  if(u.day!=null) return `Unlocks day ${u.day}`;
+  return `Unlocks in ${BIOMES[u.biome].name}`;
+}
+
+export function freshState(seed, ng=0){
   const rng = mulberry32(seed);
   const plots = [];
   for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++) plots.push({c,r,unlocked:false,building:null,progress:0,staff:[]});
@@ -78,19 +105,20 @@ export function freshState(seed){
   const res = {}; RES.forEach(k=>res[k]=0);
   Object.assign(res,{krill:20,kelp:14,barnacle:6,thatch:8,rope:4,water:30,driedKrill:6});
   return {
-    version:VERSION, seed, rngState:seed,
-    day:1, dayT:0, speed:1, paused:false,
+    version:VERSION, seed, rngState:seed, ng,
+    day:1, dayT:0, speed:1, paused:false, playT:0,
     biomeIdx:0, biomeDay:0, nextBiomes:[1,2],
     res, plots, colonists, nextId:6,
-    host:{health:70, growth:0, armor:60},
+    host:{health:70, growth:0, armor:ARMOR_BASE+15*ng},
     nodes:{krill:{bio:100},kelp:{bio:100},barnacle:{bio:100}},
     harvestAssign:{krill:2,kelp:2,barnacle:1},
-    feed:[], event:null, parasite:null, stormWarn:0,
-    hooks:{depthCharge:0, song:0},
+    feed:[], event:null, parasite:null, parasiteWarn:null, stormWarn:0, storm:null, lastStormDay:-9, skiff:null,
+    hooks:{depthCharge:0, song:0, foodCrate:0, warmFront:0, revive:0, doubleChest:0, midgame:0},
+    reviveDay:0, lastDead:null,
     laws:[], lawChoice:null, visited:[0], won:false,
     schoolT:0, wreckT:0, bigStormWarn:0,
-    goal:null, goalDay:0, tut:0, fx:[],
-    stats:{harvested:0,produced:0,biomes:0,storms:0,skiffs:0,parasites:0},
+    goal:null, goalDay:0, tut:0, fx:[], chapter:null, chest:null, away:null,
+    stats:{harvested:0,produced:0,biomes:0,storms:0,skiffs:0,parasites:0,feeds:0,builds:0,dives:0},
     summary:null, over:false, daily:false,
   };
 }

@@ -20,6 +20,9 @@ function waveLine(ctx,W,y,t,amp,spd,phase){
 export function draw(ctx,W,H,s,t,selPlot){
   const b=biome(s);
   const stormy=b.hazard==='storm';
+  // storm impact shake: 6px
+  if(s.shakeT>0){ ctx.save(); ctx.translate((Math.random()-0.5)*12,(Math.random()-0.5)*12); }
+  else ctx.save();
   // --- sky + biome light ---
   const sky=ctx.createLinearGradient(0,0,0,H*0.55);
   sky.addColorStop(0,b.sky[0]); sky.addColorStop(1,b.sky[1]);
@@ -45,10 +48,31 @@ export function draw(ctx,W,H,s,t,selPlot){
   ctx.strokeStyle='rgba(30,50,60,.7)'; ctx.lineWidth=2;
   for(let i=0;i<4;i++){ const bx=((i*0.31+t*0.012*(1+i*0.15))%1.15-0.07)*W, by=H*(0.14+(i%3)*0.05)+Math.sin(t*2+i)*4, f=Math.sin(t*6+i*2)*4;
     ctx.beginPath(); ctx.moveTo(bx-8,by+f); ctx.quadraticCurveTo(bx-3,by-3,bx,by); ctx.quadraticCurveTo(bx+3,by-3,bx+8,by+f); ctx.stroke(); }
-  // rain in storm biomes
-  if(stormy){ ctx.strokeStyle='rgba(220,235,255,.45)'; ctx.lineWidth=1.5;
+  // storm telegraph: dark clouds gather over 20s
+  if(s.storm){
+    const k=1-(s.storm.t/20);
+    ctx.fillStyle=`rgba(20,26,40,${0.15+k*0.45})`; ctx.fillRect(0,0,W,H*0.5);
+    ctx.fillStyle=`rgba(30,36,54,${0.35+k*0.4})`;
+    for(let i=0;i<6;i++){ const cx=((i*0.19+t*0.01)%1.1-0.05)*W, cy=H*(0.04+(i%3)*0.05);
+      ctx.beginPath(); ctx.ellipse(cx,cy,W*0.09,H*0.035,0,0,7); ctx.fill(); }
+    ctx.font='900 30px Georgia'; ctx.textAlign='center'; ctx.lineWidth=5; ctx.strokeStyle='rgba(6,34,46,.92)';
+    const st=`⛈️ STORM Lv${s.storm.level} IN ${Math.ceil(s.storm.t)}s`;
+    ctx.strokeText(st,W*0.355,H*0.2); ctx.fillStyle='#ffd98a'; ctx.fillText(st,W*0.355,H*0.2);
+  }
+  // rain in storm biomes / during telegraph
+  if(stormy||s.storm){ ctx.strokeStyle='rgba(220,235,255,.45)'; ctx.lineWidth=1.5;
     for(let i=0;i<40;i++){ const rx=((i*97+t*420)%(W+40))-20, ry=((i*61+t*640)%(H*0.6));
       ctx.beginPath(); ctx.moveTo(rx,ry); ctx.lineTo(rx-5,ry+12); ctx.stroke(); } }
+  // rival skiff approaching from the right
+  if(s.skiff){
+    const k=1-(s.skiff.t/15), sx=W*(1.05-k*0.35), sy=H*0.66+Math.sin(t*2)*3;
+    ctx.fillStyle='#2a2a3a';
+    ctx.beginPath(); ctx.moveTo(sx-26,sy); ctx.lineTo(sx+26,sy); ctx.lineTo(sx+16,sy+10); ctx.lineTo(sx-16,sy+10); ctx.fill();
+    ctx.fillRect(sx-2,sy-22,3,22);
+    ctx.fillStyle='#c94f4f'; ctx.beginPath(); ctx.moveTo(sx+1,sy-22); ctx.lineTo(sx+16,sy-16); ctx.lineTo(sx+1,sy-11); ctx.fill();
+    ctx.font='900 20px Georgia'; ctx.textAlign='center'; ctx.lineWidth=4; ctx.strokeStyle='rgba(6,34,46,.92)';
+    ctx.strokeText(`SKIFF ${Math.ceil(s.skiff.t)}s`,sx,sy-30); ctx.fillStyle='#ff8a7a'; ctx.fillText(`SKIFF ${Math.ceil(s.skiff.t)}s`,sx,sy-30);
+  }
   // --- sea: far band ---
   const sea=ctx.createLinearGradient(0,H*0.55,0,H);
   sea.addColorStop(0,b.sea); sea.addColorStop(1,'#04202e');
@@ -89,6 +113,10 @@ export function draw(ctx,W,H,s,t,selPlot){
   // waterline foam
   ctx.strokeStyle='rgba(255,255,255,.55)'; ctx.lineWidth=3;
   waveLine(ctx,W,H*0.72+bob,t,3,1.6,0);
+  if(s.parasiteWarn){ const px=W*0.6,py=backY+H*0.16, pl=0.5+0.5*Math.sin(t*8);
+    ctx.fillStyle=`rgba(201,79,124,${0.35+pl*0.4})`; ctx.beginPath(); ctx.ellipse(px,py,16,9,0.4,0,7); ctx.fill();
+    ctx.font='900 22px Georgia'; ctx.textAlign='center'; ctx.lineWidth=5; ctx.strokeStyle='rgba(6,34,46,.92)';
+    ctx.strokeText(`PARASITE IN ${Math.ceil(s.parasiteWarn.t)}s`,px,py-18); ctx.fillStyle='#ffb3c8'; ctx.fillText(`PARASITE IN ${Math.ceil(s.parasiteWarn.t)}s`,px,py-18); }
   if(s.parasite){ ctx.fillStyle='#c94f7c'; const px=W*0.6,py=backY+H*0.16; ctx.beginPath(); ctx.ellipse(px,py,16,9,0.4,0,7); ctx.fill();
     ctx.font='900 24px Georgia'; ctx.textAlign='center'; ctx.lineWidth=5; ctx.strokeStyle='rgba(6,34,46,.92)';
     ctx.strokeText(`PARASITE ${Math.ceil(s.parasite.t)}s`,px,py-18); ctx.fillStyle='#fff'; ctx.fillText(`PARASITE ${Math.ceil(s.parasite.t)}s`,px,py-18); }
@@ -174,7 +202,8 @@ export function draw(ctx,W,H,s,t,selPlot){
 
   // event callout — big frozen shout, readable at thumbnail size (centered in the open sea area, clear of the side panel)
   let callout=null;
-  if(s.won) callout={text:'THE CALM BEYOND!', color:'#9fe8d8'};
+  if(s.survivedT>0) callout={text:'⛈️ SURVIVED!', color:'#7be0a3'};
+  else if(s.won) callout={text:'THE CALM BEYOND!', color:'#9fe8d8'};
   else if(s.bigStormWarn) callout={text:'GREAT STORM TOMORROW!', color:'#ffd98a'};
   else if(s.schoolT>0) callout={text:'FISH SCHOOL! KRILL ×1.8', color:'#ffe9a8'};
   else if(s.parasite) callout={text:'PARASITE LATCHED ON!', color:'#ff8a7a'};
@@ -184,4 +213,5 @@ export function draw(ctx,W,H,s,t,selPlot){
     ctx.strokeText(callout.text, W*0.355, H*0.30);
     ctx.fillStyle=callout.color; ctx.fillText(callout.text, W*0.355, H*0.30);
   }
+  ctx.restore();
 }
