@@ -88,6 +88,7 @@ export function setJob(s,id,job){ const c=s.colonists.find(x=>x.id===id); if(c) 
 
 export function feedLeviathan(s){
   // consume 30 food value: rations first (worth 2), then dried krill
+  if(foodTotal(s)<30){ log(s,'🐋 Not enough dried food to feed — needs 30 (dry krill on a Drying Rack first).'); return false; }
   let need=30;
   const useR=Math.min(s.res.ration, Math.ceil(need/2)); s.res.ration-=useR; need-=useR*2;
   if(need>0){ const useD=Math.min(s.res.driedKrill,need); s.res.driedKrill-=useD; need-=useD; }
