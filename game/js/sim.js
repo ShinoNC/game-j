@@ -1,5 +1,6 @@
 // sim.js — simulation tick for Leviathan's Wake (separate from render).
 import {BIOMES, BUILDINGS, RECIPES, DAY_SECONDS, BIOME_DAYS, GROWTH_PER_ZONE, NAMES, TRAITS, LAWS, FINAL_SEA, HOST_REGEN, ARMOR_FLOOR, STORM_TELEGRAPH, PARASITE_TELEGRAPH, hostMax, scoreOf, unlocked, threatMul, yieldMul, healthFrac, FIRST_STORM_DAY, STORM_CAP_DAYS, HEAL_FOOD_PER_HP_DR, stormLevelDist, OVERGROWTH_ARMOR, FEED_FULL_PER_DAY, FEED_HEAL, FEED_HEAL_DIM, SCARE_COST, SCARE_CHANCE, SKIFF_CRATES, SKIFF_SAVE_BASE} from './state.js';
+import {stripEmoji} from './icons.js';
 export {scoreOf};
 
 export function biome(s){ return BIOMES[s.biomeIdx]; }
@@ -29,7 +30,7 @@ export function stormDamage(s, level){
   const mult=[1,1.5,2][(level||1)-1]||1;
   const base=Math.max(6, 40 + 8*(s.ng||0) - Math.round(s.host.armor));
   let dmg=Math.round(mult*base);
-  if((level||1)===1) dmg=Math.max(8,dmg); // MiMo r3: floor 8 (was 7) — real surplus runs 18–22/day, keeps Lv1 ≈1 day of surplus
+  if((level||1)===1) dmg=Math.max(8,dmg); // MiMo r3: floor 8 (was 7) — real surplus runs 16.5/day (NG0), keeps Lv1 ≈0.5 day of surplus
   const surplus=Math.max(4, s.surplusPerDay||12.8*yieldMul(s));
   const cap=Math.floor(STORM_CAP_DAYS*surplus/HEAL_FOOD_PER_HP_DR);
   return Math.min(dmg, cap);
@@ -61,7 +62,7 @@ export function tryBuild(s,plotIdx,type){
   if(!unlocked(s,type)) return false;
   const b=BUILDINGS[type]; if(!canAfford(s,b.cost)) return false;
   pay(s,b.cost); p.building=type; p.progress=0; p.level=1;
-  log(s,`Built ${b.name}.`); fx(s,'build',b.icon+' built',plotIdx); return true;
+  log(s,`Built ${b.name}.`); fx(s,'build',stripEmoji(b.icon+' built'),plotIdx); return true;
 }
 export function upgradeCost(type){ const c={}; for(const k in BUILDINGS[type].cost) c[k]=Math.ceil(BUILDINGS[type].cost[k]*1.5); return c; }
 export function tryUpgrade(s,plotIdx){
