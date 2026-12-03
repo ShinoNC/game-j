@@ -2,7 +2,7 @@
 import {freshState, BUILDINGS, HOOKS_AFTER, scoreOf} from './state.js';
 import {tick, tryBuild, demolish, assignStaff, setJob, steerTo, log, foodTotal, tryUpgrade, applyLaw, feedLeviathan, claimChest, reviveColonist, toggleCrate, scareSkiff, doubleSavedCrates} from './sim.js';
 import {draw, plotAt} from './render.js';
-import {buildMenu, refreshBuildMenu, refreshHud, refreshSide, refreshBottomBar, showModal, steerModal, lawModal, scoreCardHtml, awayModal} from './ui.js';
+import {buildMenu, refreshBuildMenu, refreshHud, refreshSide, refreshBottomBar, showModal, steerModal, lawModal, scoreCardHtml, awayModal, initRail, setRailTab} from './ui.js';
 import {saveGame, loadGame, hasSave} from './save.js';
 import {blip, chord, alarm, crescendo, roar, fanfare, setMuted, isMuted} from './audio.js';
 import {runSelfTests} from './selftest.js';
@@ -18,12 +18,21 @@ const params=new URLSearchParams(location.search);
 const shotN=+params.get('shot')||0;
 let S=null, selPlot=-1, selType=null, t=0, lastSave=0, started=false;
 
+// §E7 Ad lifecycle (simulated SDK): gameplayStart/Stop logged at real boundaries —
+// session start, biome transition (midgame), win/game-over. Real CrazyGames SDK at registration.
+const AdLog=[]; window.__adLog=AdLog;
+let _playing=false;
+function adEvent(type){ AdLog.push({type, t:Date.now()}); console.log('[ad]', type); }
+function gameplayStart(){ if(_playing) return; _playing=true; adEvent('gameplayStart'); }
+function gameplayStop(){ if(!_playing) return; _playing=false; adEvent('gameplayStop'); }
+
 function startGame(seed, daily, ng=0){
   S=freshState(seed, ng); S.daily=!!daily;
   if(daily){ S.biomeIdx=seed%7; log(S,'📅 Daily Migration — same sea for every captain today.'); }
   if(ng) log(S,`🔁 New Game+${ng}: host max ${100+30*ng}, armor ${60+15*ng}, yields +${38*ng}%, threat +${20*ng}%.`);
   document.getElementById('title').style.display='none';
   started=true; chord();
+  gameplayStart();
   log(S,'Welcome aboard the Leviathan. Feed your crew — and the beast.');
   if(ng>0) showCeremony(ng);
 }
@@ -46,15 +55,20 @@ function dailySeed(){ const d=new Date(); return +(d.getFullYear()+''+(d.getMont
 function bestScore(seed){ try{ return +localStorage.getItem('lw-best-'+seed)||null; }catch(e){ return null; } }
 function saveBest(seed,sc){ try{ const b=bestScore(seed); if(b==null||sc>b) localStorage.setItem('lw-best-'+seed, sc); }catch(e){} }
 function fakeAd(done){ // simulated midgame placement (real SDK ad at registration)
-  const el=document.getElementById('adfake'); el.style.display='flex';
+  gameplayStop();
   S.hooks.midgame=(S.hooks.midgame||0)+1;
-  setTimeout(()=>{ el.style.display='none'; done&&done(); }, 1200);
+  let finished=false;
+  const finish=()=>{ if(finished) return; finished=true;
+    document.getElementById('adfake').style.display='none'; gameplayStart(); done&&done(); };
+  try{ document.getElementById('adfake').style.display='flex'; setTimeout(finish, 1200); }
+  catch(e){ adEvent('adblockFallback'); finish(); } // adblock fallback: never block gameplay
 }
 
 document.getElementById('btnNew').onclick=()=>startGame((Math.random()*1e9)|0,false);
 document.getElementById('btnDaily').onclick=()=>startGame(dailySeed(),true);
 document.getElementById('btnContinue').onclick=()=>{ const s=loadGame(); if(s){ S=s; document.getElementById('title').style.display='none'; started=true;
-  // "While you were away": capped offline progress, 3 events
+  gameplayStart();
+  // "While you were away": capped offline progress, 3 events (§C modal offline ×2 rewarded)
   const awayH=Math.min(4, Math.max(0,(Date.now()-(S._savedAt||Date.now()))/3600000));
   if(awayH>0.05){
     const krill=Math.floor(awayH*30), kelp=Math.floor(awayH*18);
@@ -62,7 +76,8 @@ document.getElementById('btnContinue').onclick=()=>{ const s=loadGame(); if(s){ 
     const events=[`Harvest crews gathered +${krill} krill and +${kelp} kelp.`,
       `The Leviathan rested: host health steady at ${Math.round(S.host.health)}.`,
       S.storm?`A storm Lv${S.storm.level} is still approaching — ${Math.ceil(S.storm.t)}s!`:'The sea stayed calm. No storms while you slept.'];
-    awayModal(events, ()=>{});
+    awayModal(events, ()=>{}, ()=>{ S.res.krill+=krill; S.res.kelp+=kelp; S.hooks.doubleAway=(S.hooks.doubleAway||0)+1;
+      log(S,`⏰ Offline gains doubled: +${krill} krill, +${kelp} kelp.`); chord(); });
   }
 } };
 if(!hasSave()) document.getElementById('btnContinue').disabled=true;
@@ -92,12 +107,18 @@ cv.addEventListener('click',e=>{
   if(idx>=0){ selPlot=idx; blip(600,.05); if(selType && !S.plots[idx].building) doBuild(); }
   else selPlot=-1;
 });
-document.querySelectorAll('#speedctl button').forEach(b=>b.onclick=()=>{ const sp=+b.dataset.sp; if(sp===0) S.paused=!S.paused; else {S.speed=sp; S.paused=false;} blip(500,.05); });
+// §A speed segment in the action bar; ×4 unlocks at NG+1 (prestige 1)
+function setSpeed(sp){
+  if(sp===4 && (S.ng||0)<1){ log(S,'×4 speed unlocks at NG+1.'); blip(180,.12,'square'); return; }
+  if(sp===0) S.paused=!S.paused; else { S.speed=sp; S.paused=false; }
+  blip(500,.05);
+}
+document.querySelectorAll('#speedseg button').forEach(b=>b.onclick=()=>setSpeed(+b.dataset.sp));
 // CG checklist: do NOT bind Escape / Ctrl+W (browser-reserved). Space/1/2/4/M only.
 addEventListener('keydown',e=>{
   if(!started) return;
   if(e.code==='Space'){ S.paused=!S.paused; e.preventDefault(); }
-  if(e.key==='1'){S.speed=1;S.paused=false;} if(e.key==='2'){S.speed=2;S.paused=false;} if(e.key==='4'){S.speed=4;S.paused=false;}
+  if(e.key==='1'){S.speed=1;S.paused=false;} if(e.key==='2'){S.speed=2;S.paused=false;} if(e.key==='4'){setSpeed(4);}
   if(e.key==='m'||e.key==='M'){ setMuted(!isMuted()); syncMuteBtn(); }
 });
 function syncMuteBtn(){ const b=document.getElementById('btnMute'); if(b) b.innerHTML=icon(isMuted()?'mute':'sound',20); }
@@ -129,8 +150,13 @@ const cb={
   },
   feed:()=>{ if(feedLeviathan(S)){ chord(); if((S.tut||0)===1) S.tut=2; } else blip(180,.15,'square'); },
   pause:()=>{ S.paused=!S.paused; blip(500,.05); },
-  focusBuild:()=>{ document.body.classList.add('rail-open'); document.getElementById('buildmenu').scrollIntoView({block:'nearest'}); blip(600,.05); },
+  focusBuild:()=>{ document.body.classList.add('rail-open'); setRailTab('build'); blip(600,.05); },
+  focusContracts:()=>{ document.body.classList.add('rail-open'); setRailTab('contracts'); blip(600,.05); },
 };
+initRail();
+if(innerWidth<=900) document.body.classList.remove('rail-open'); // 821×462: rail is an overlay, starts closed
+const epReviveBtn=document.getElementById('epRevive');
+if(epReviveBtn) epReviveBtn.onclick=()=>cb.hook('revive');
 
 function colonistMotion(dt){
   for(const c of S.colonists){
@@ -160,17 +186,17 @@ function frame(now){
     if(!S.storm && prevStorm && S.survivedT>0){ roar(); fanfare(); }
     prevStorm=!!S.storm;
     uiT+=dt;
-    if(uiT>0.25){ uiT=0; refreshHud(S); refreshBuildMenu(S,selType); refreshSide(S,selPlot,cb); refreshBottomBar(S,selPlot,cb); }
+    if(uiT>0.25){ uiT=0; refreshHud(S,cb); refreshBuildMenu(S,selType); refreshSide(S,selPlot,cb); refreshBottomBar(S,selPlot,cb); }
     if(S.event && S.event.type==='steer' && !S._steerShown){ S._steerShown=true;
       const openSteer=()=>steerModal(S,(idx,pay)=>{ S._steerShown=false; steerTo(S,idx,pay); saveGame(S); /* biome checkpoint */ },
         (doubled)=>{ claimChest(S,doubled); if(doubled) S.hooks.doubleChest=(S.hooks.doubleChest||0)+1; chord(); openSteer(); });
       if((S.playT||0)>=HOOKS_AFTER) fakeAd(openSteer); else openSteer(); }
     if(S.lawChoice && !S._lawShown){ S._lawShown=true; S.paused=true; lawModal(S,law=>{ S._lawShown=false; applyLaw(S,law); }); }
-    if(S.won && !S._winShown){ S._winShown=true; fanfare();
+    if(S.won && !S._winShown){ S._winShown=true; fanfare(); gameplayStop();
       const sc=scoreOf(S); saveBest(S.seed,sc);
       showModal('🏆 THE CALM BEYOND', scoreCardHtml(S,bestScore(S.seed)),
-        [['SAIL ON (endless)',()=>{}],['NEW GAME+'+((S.ng||0)+1),()=>startGame(S.seed,S.daily,(S.ng||0)+1)],['NEW MIGRATION',()=>location.reload()]]); }
-    if(S.over && !S._overShown){ S._overShown=true; alarm();
+        [['SAIL ON (endless)',()=>gameplayStart()],['NEW GAME+'+((S.ng||0)+1),()=>startGame(S.seed,S.daily,(S.ng||0)+1)],['NEW MIGRATION',()=>location.reload()]]); }
+    if(S.over && !S._overShown){ S._overShown=true; alarm(); gameplayStop();
       const sc=scoreOf(S); saveBest(S.seed,sc);
       const showEnd=()=>showModal('🌊 THE WAKE ENDS', scoreCardHtml(S,bestScore(S.seed)),
         [['NEW MIGRATION',()=>location.reload()],['NEW GAME+'+((S.ng||0)+1),()=>startGame(S.seed,S.daily,(S.ng||0)+1)]]);
@@ -190,7 +216,7 @@ if(shotN){
   warmup(S,3); S.paused=!!st.freeze;
   if(shotN===2) S.parasite={t:37};
   if(st.steer){ S._steerShown=true; steerModal(S,()=>{}); }
-  refreshHud(S); refreshSide(S,selPlot,cb);
+  refreshHud(S,cb); refreshSide(S,selPlot,cb); refreshBottomBar(S,selPlot,cb);
   window.__shotReady=true;
 }
 window.runSelfTests=runSelfTests;
