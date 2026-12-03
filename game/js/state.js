@@ -1,5 +1,5 @@
 // state.js — constants + fresh game state for Leviathan's Wake.
-export const VERSION = 4;
+export const VERSION = 5;
 export const DAY_SECONDS = 105;         // 1 game day at x1 (MiMo round 1)
 export const BIOME_DAYS = 4;            // 4 days per biome
 export const COLS = 10, ROWS = 2;       // plots along the back
@@ -12,7 +12,16 @@ export const ARMOR_BASE = 60;           // NG+: +15 per level
 export const STORM_TELEGRAPH = 20;      // seconds of warning before a storm hits
 export const PARASITE_TELEGRAPH = 20;   // seconds of warning before a parasite latches
 export const HOOKS_AFTER = 180;         // no ad hooks in the first 180s of play
+export const FIRST_STORM_DAY = 4;       // MiMo r2: no storm before day 4
+export const STORM_CAP_DAYS = 3;        // MiMo r2: one storm ≤ 3 days of food surplus (in heal cost)
+export const FEED_FULL_PER_DAY = 3;     // MiMo r2: first 3 feeds/day heal full, then diminishing
+export const FEED_HEAL = 15, FEED_HEAL_DIM = 8;
+export const SCARE_COST = 25, SCARE_CHANCE = 0.6;  // skiff scare-off: 25 food, 60%
+export const SKIFF_CRATES = 5, SKIFF_SAVE_BASE = 2; // cargo choice: save 2 of 5 crates
 export function hostMax(s){ return HOST_MAX_BASE + 30*(s.ng||0); }
+export function threatMul(s){ return 1 + 0.2*(s.ng||0); }  // NG+ threat +20%/level
+export function yieldMul(s){ return 1 + 0.3*(s.ng||0); }   // NG+ yields +30%/level (was +50%)
+export function healthFrac(s){ return s.host.health / hostMax(s); }
 export function scoreOf(s){ return (s.visited||[0]).length*1000 + Math.round(s.host.health)*10 + s.day; }
 
 export const RES = ['krill','kelp','barnacle','driedKrill','rope','thatch','shellPlate','kelpPaste','ration','tools','anchorKit','water'];
@@ -101,7 +110,7 @@ export function freshState(seed, ng=0){
   for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++) plots.push({c,r,unlocked:false,building:null,progress:0,staff:[]});
   for(let i=0;i<START_PLOTS;i++) plots[i].unlocked = true;
   const colonists = [];
-  for(let i=0;i<6;i++) colonists.push({id:i,name:NAMES[i],job:'Harvester',trait:i%TRAITS.length,skill:1,xp:0,x:0.15+i*0.08,y:0,tx:0.15+i*0.08,food:80,water:80,warmth:70,rest:80,mood:70,sick:0,task:'idle',carry:null});
+  for(let i=0;i<6;i++) colonists.push({id:i,name:NAMES[i],job:'Harvester',trait:i%TRAITS.length,skill:1,xp:0,x:0.15+i*0.08,y:0,tx:0.15+i*0.08,food:80,water:80,warmth:70,rest:80,mood:70,sick:0,task:'idle',carry:null,griefDay:0});
   const res = {}; RES.forEach(k=>res[k]=0);
   Object.assign(res,{krill:20,kelp:14,barnacle:6,thatch:8,rope:4,water:30,driedKrill:6});
   return {
@@ -114,7 +123,8 @@ export function freshState(seed, ng=0){
     harvestAssign:{krill:2,kelp:2,barnacle:1},
     feed:[], event:null, parasite:null, parasiteWarn:null, stormWarn:0, storm:null, lastStormDay:-9, skiff:null,
     hooks:{depthCharge:0, song:0, foodCrate:0, warmFront:0, revive:0, doubleChest:0, midgame:0},
-    reviveDay:0, lastDead:null,
+    reviveDay:0, lastDead:null, epitaph:null,
+    feedsToday:0, surplusPerDay:12.8, _foodAtDayStart:6, _foodEatenToday:0, forcedDriftDay:0,
     laws:[], lawChoice:null, visited:[0], won:false,
     schoolT:0, wreckT:0, bigStormWarn:0,
     goal:null, goalDay:0, tut:0, fx:[], chapter:null, chest:null, away:null,

@@ -1,5 +1,5 @@
 // sim.js — simulation tick for Leviathan's Wake (separate from render).
-import {BIOMES, BUILDINGS, RECIPES, DAY_SECONDS, BIOME_DAYS, GROWTH_PER_ZONE, NAMES, TRAITS, LAWS, FINAL_SEA, HOST_REGEN, ARMOR_FLOOR, STORM_TELEGRAPH, PARASITE_TELEGRAPH, hostMax, scoreOf, unlocked} from './state.js';
+import {BIOMES, BUILDINGS, RECIPES, DAY_SECONDS, BIOME_DAYS, GROWTH_PER_ZONE, NAMES, TRAITS, LAWS, FINAL_SEA, HOST_REGEN, ARMOR_FLOOR, STORM_TELEGRAPH, PARASITE_TELEGRAPH, hostMax, scoreOf, unlocked, threatMul, yieldMul, healthFrac, FIRST_STORM_DAY, STORM_CAP_DAYS, FEED_FULL_PER_DAY, FEED_HEAL, FEED_HEAL_DIM, SCARE_COST, SCARE_CHANCE, SKIFF_CRATES, SKIFF_SAVE_BASE} from './state.js';
 export {scoreOf};
 
 export function biome(s){ return BIOMES[s.biomeIdx]; }
@@ -12,6 +12,36 @@ export function fx(s,kind,text,plotIdx){ (s.fx=s.fx||[]).push({kind,text,plotIdx
 export function hasLaw(s,id){ return (s.laws||[]).includes(id); }
 export function traitOf(c){ return TRAITS[c.trait||0]; }
 export function effOf(c,job){ const tr=traitOf(c); let m=(tr.job===job)?tr.mul:1; return m*(1+((c.skill||1)-1)*0.25); }
+// MiMo r2: job speed — grief ripple −15% for 1 day; host <25% HP → −20% (forced-drift strain)
+export function speedMul(s,c){
+  let m=1;
+  if(c && (c.griefDay||0)>=s.day) m*=0.85;
+  if(healthFrac(s)<0.25) m*=0.8;
+  return m;
+}
+// MiMo r2 threat model: dmg = mult(1/1.5/2) × max(6, 40 + 8×ng − armor), Lv1 floored to 7 (target 7–8),
+// capped so heal cost (2 food/HP) ≤ 3 days of measured food surplus.
+export function stormDamage(s, level){
+  const mult=[1,1.5,2][(level||1)-1]||1;
+  const base=Math.max(6, 40 + 8*(s.ng||0) - Math.round(s.host.armor));
+  let dmg=Math.round(mult*base);
+  if((level||1)===1) dmg=Math.max(7,dmg);
+  const surplus=Math.max(4, s.surplusPerDay||12.8);
+  const cap=Math.max(7, Math.floor(STORM_CAP_DAYS*surplus/2));
+  return Math.min(dmg, cap);
+}
+export function surplusPerDay(s){ return s.surplusPerDay||12.8; }
+const LAST_WORDS=['"Feed the beast. It remembers kindness."','"The sea was calm at the end."','"Tell the crew: keep the racks full."','"I heard the Leviathan sing once."','"Hold fast. The Wake goes on."','"Salt and stars — that was enough."'];
+export function killColonist(s, victim, cause){
+  s.lastDead={name:victim.name,job:victim.job,trait:victim.trait,skill:victim.skill||1};
+  s.epitaph={name:victim.name, job:victim.job, cause, words:LAST_WORDS[(victim.id||0)%LAST_WORDS.length], t:1.5};
+  s.plots.forEach(p=>p.staff=p.staff.filter(id=>id!==victim.id));
+  s.colonists=s.colonists.filter(c=>c.id!==victim.id);
+  // grief ripple: same-job crew works −15% for 1 day
+  for(const c of s.colonists) if(c.job===victim.job) c.griefDay=s.day+1;
+  log(s,`✝ ${victim.name} died (${cause}). The ${victim.job} crew grieves (−15% speed, 1 day).`);
+  if(s.colonists.length===0){ s.over=true; log(s,'The colony is gone. The Leviathan swims on alone.'); }
+}
 function gainXp(c,amt){ c.xp=(c.xp||0)+amt; if(c.xp>=60&&(c.skill||1)<3){ c.xp=0; c.skill=(c.skill||1)+1; } }
 
 function pay(s,cost){ for(const k in cost) if((s.res[k]||0)<cost[k]) return false; for(const k in cost) s.res[k]-=cost[k]; return true; }
@@ -53,12 +83,23 @@ export function feedLeviathan(s){
   const useR=Math.min(s.res.ration, Math.ceil(need/2)); s.res.ration-=useR; need-=useR*2;
   if(need>0){ const useD=Math.min(s.res.driedKrill,need); s.res.driedKrill-=useD; need-=useD; }
   if(need>0) return false;
-  s.host.health=Math.min(hostMax(s),s.host.health+15);
-  s.host.growth+=15; s.stats.feeds=(s.stats.feeds||0)+1; fx(s,'feed','🐋 +15 health');
-  if(s.host.growth>=GROWTH_PER_ZONE){
-    s.host.growth-=GROWTH_PER_ZONE;
-    const locked=s.plots.find(p=>!p.unlocked);
-    if(locked){ locked.unlocked=true; log(s,'🌱 The Leviathan grew a new growth zone!'); }
+  // MiMo r2 diminishing returns: first 3 feeds/day heal +15, then +8
+  s.feedsToday=(s.feedsToday||0)+1;
+  const heal=s.feedsToday<=FEED_FULL_PER_DAY?FEED_HEAL:FEED_HEAL_DIM;
+  s._foodEatenToday=(s._foodEatenToday||0)+30;
+  const fracBefore=healthFrac(s);
+  s.host.health=Math.min(hostMax(s),s.host.health+heal);
+  s.stats.feeds=(s.stats.feeds||0)+1; fx(s,'feed',`🐋 +${heal} health`);
+  // MiMo r2: host <50% HP (before this feed) → growth zones locked (no growth progress)
+  if(fracBefore<0.5){
+    log(s,'🔒 Growth locked — host below 50% health. Feed it back up first.');
+  } else {
+    s.host.growth+=heal;
+    if(s.host.growth>=GROWTH_PER_ZONE){
+      s.host.growth-=GROWTH_PER_ZONE;
+      const locked=s.plots.find(p=>!p.unlocked);
+      if(locked){ locked.unlocked=true; log(s,'🌱 The Leviathan grew a new growth zone!'); }
+    }
   }
   return true;
 }
@@ -69,7 +110,7 @@ export function tick(s, dt){
   s.dayT += gdt; s.playT=(s.playT||0)+dt;
   const b = biome(s);
   const toolsMul = s.res.tools>0 ? 2.5 : 1;
-  const ngMul = 1 + 0.5*(s.ng||0);      // NG+ resource bonus
+  const ngMul = yieldMul(s);            // NG+ yields +30%/level (MiMo r2, was +50%)
 
   // --- harvesting ---
   for(const kind of ['krill','kelp','barnacle']){
@@ -77,7 +118,7 @@ export function tick(s, dt){
     const node=s.nodes[kind];
     let hMul = toolsMul * ngMul * (hasLaw(s,'openNets')?1.25:1) * (hasLaw(s,'closedNets')?0.9:1) * (kind==='barnacle'&&hasLaw(s,'shellTax')?0.7:1) * (s.schoolT>0&&kind==='krill'?1.8:1);
     const crew=s.colonists.filter(c=>c.job==='Harvester');
-    if(crew.length) hMul *= crew.reduce((a,c)=>a+effOf(c,'Harvester'),0)/crew.length;
+    if(crew.length) hMul *= crew.reduce((a,c)=>a+effOf(c,'Harvester')*speedMul(s,c),0)/crew.length;
     const rate = n * 0.06 * (b.yields[kind]||1) * hMul * gdt;
     if(node.bio>1){
       const got=Math.min(rate,node.bio);
@@ -89,7 +130,7 @@ export function tick(s, dt){
     }
     node.bio=Math.min(100,node.bio+gdt*0.25*(b.yields[kind]||1));
   }
-  s.host.armor=Math.min(100,s.host.armor+gdt*0.05*(hasLaw(s,'closedNets')?3:1)); // slow regrowth
+  // MiMo r2: barnacle regrows +2 armor/day (applied at day end; Closed Nets 3×)
   s.host.armor=Math.max(ARMOR_FLOOR,s.host.armor);
   if(s.schoolT>0) s.schoolT-=gdt;
 
@@ -98,7 +139,7 @@ export function tick(s, dt){
     if(!p.building||!p.staff.length) continue;
     const r=RECIPES[p.building]; if(!r) continue;
     if(r.needsBiome && b.id!==r.needsBiome) continue;
-    const staffEff = p.staff.reduce((a,id)=>{ const c=s.colonists.find(x=>x.id===id); return a+(c?effOf(c, c.job):1); },0)/Math.max(1,p.staff.length);
+    const staffEff = p.staff.reduce((a,id)=>{ const c=s.colonists.find(x=>x.id===id); return a+(c?effOf(c, c.job)*speedMul(s,c):1); },0)/Math.max(1,p.staff.length);
     p.progress += gdt * (s.res.tools>0?1.4:1) * ((p.level||1)===2?1.6:1) * staffEff * (hasLaw(s,'fullBellies')?1.2:1);
     if(p.progress>=r.cycle){
       p.progress=0;
@@ -123,20 +164,16 @@ export function tick(s, dt){
     c.food-=gdt*0.045*eatMul*hardy; c.water-=gdt*0.05*hardy; c.rest-=gdt*0.03*hardy;
     c.warmth += ((warm>=60?gdt*0.4:-gdt*0.3));
     c.warmth=Math.max(0,Math.min(100,c.warmth));
-    if(c.food<25 && foodTotal(s)>0){ if(s.res.ration>0){s.res.ration--;c.food+=55;} else if(s.res.driedKrill>0){s.res.driedKrill--;c.food+=35;} }
+    if(c.food<25 && foodTotal(s)>0){ if(s.res.ration>0){s.res.ration--;c.food+=55;s._foodEatenToday=(s._foodEatenToday||0)+2;} else if(s.res.driedKrill>0){s.res.driedKrill--;c.food+=35;s._foodEatenToday=(s._foodEatenToday||0)+1;} }
     if(c.water<25 && s.res.water>0){ s.res.water--; c.water+=50; }
     if(c.rest<20) c.rest=Math.min(100,c.rest+gdt*2);
     c.food=Math.max(0,Math.min(100,c.food)); c.water=Math.max(0,Math.min(100,c.water));
     c.mood=Math.max(0,Math.min(100,Math.round((c.food+c.water+c.warmth+c.rest)/4)+(traitOf(c).name==='Cheerful'?15:0)+(hasLaw(s,'thinRations')?-10:0)));
     if(c.food<=0||c.water<=0) c.sick=Math.min(100,c.sick+gdt*0.8); else c.sick=Math.max(0,c.sick-gdt*0.5);
   }
-  // deaths (foreseeable: sick 100)
+  // deaths (foreseeable: sick 100) — epitaph card + grief ripple (MiMo r2)
   const dead=s.colonists.filter(c=>c.sick>=100);
-  if(dead.length){
-    dead.forEach(c=>{ log(s,`✝ ${c.name} died (${c.food<=0?'starved':'dehydrated'}).`); s.plots.forEach(p=>p.staff=p.staff.filter(id=>id!==c.id)); s.lastDead={name:c.name,job:c.job,trait:c.trait,skill:c.skill||1}; });
-    s.colonists=s.colonists.filter(c=>c.sick<100);
-  }
-  if(s.colonists.length===0){ s.over=true; log(s,'The colony is gone. The Leviathan swims on alone.'); }
+  for(const c of dead) killColonist(s, c, c.food<=0?'starved':'dehydrated');
 
   // --- parasite: 20s telegraph, then latch; fail = lowest-skill colonist dies ---
   if(s.parasiteWarn){
@@ -153,11 +190,7 @@ export function tick(s, dt){
       s.parasite=null;
       if(s.colonists.length){
         const victim=[...s.colonists].sort((a,b2)=>(a.skill||1)-(b2.skill||1))[0];
-        s.lastDead={name:victim.name,job:victim.job,trait:victim.trait,skill:victim.skill||1};
-        s.plots.forEach(p=>p.staff=p.staff.filter(id=>id!==victim.id));
-        s.colonists=s.colonists.filter(c=>c.id!==victim.id);
-        log(s,`🪱 The parasite took ${victim.name}! (lowest skill)`);
-        if(s.colonists.length===0){ s.over=true; log(s,'The colony is gone. The Leviathan swims on alone.'); }
+        killColonist(s, victim, 'taken by the parasite (lowest skill)');
       }
     }
   }
@@ -166,31 +199,36 @@ export function tick(s, dt){
   if(s.storm){
     s.storm.t-=gdt;
     if(s.storm.t<=0){
-      const lvl=s.storm.level||1, mul=[1,1.5,2][lvl-1]||1;
-      const dmg=Math.round(Math.max(6,40-Math.round(s.host.armor))*mul);
+      const lvl=s.storm.level||1;
+      const dmg=stormDamage(s,lvl);
       s.host.health=Math.max(0,s.host.health-dmg); s.stats.storms++; s.lastStormDay=s.day;
       s.storm=null; s.shakeT=0.6; s.survivedT=2.2;
-      log(s,`⛈️ Storm Lv${lvl} hits! Host takes ${dmg} damage (max(6, 40 − armor ${Math.round(s.host.armor)}) × ${mul}). SURVIVED!`);
+      log(s,`⛈️ Storm Lv${lvl} hits! Host takes ${dmg} damage (mult × max(6, 40 + 8×NG − armor ${Math.round(s.host.armor)}), capped ≤3 days surplus). SURVIVED!`);
       fx(s,'storm','⛈️ SURVIVED!');
     }
   }
   if(s.shakeT>0) s.shakeT-=dt;
   if(s.survivedT>0) s.survivedT-=dt;
   if(s.chapter){ s.chapter.t-=dt; if(s.chapter.t<=0) s.chapter=null; }
+  if(s.epitaph){ s.epitaph.t-=dt; if(s.epitaph.t<=0) s.epitaph=null; }
 
-  // --- rival skiff approach (Depth Charge hook window) ---
+  // --- rival skiff: 15s cargo-choice telegraph (MiMo r2) ---
   if(s.skiff){
     s.skiff.t-=gdt;
     if(s.skiff.t<=0){
-      s.skiff=null;
+      const sk=s.skiff; s.skiff=null;
       if(guards(s)>=2){ log(s,'🏴‍☠️ Rival skiff driven off by your guards.'); }
       else {
         const stockKeys=['krill','kelp','driedKrill','ration'];
         const stock=stockKeys.reduce((a,k)=>a+s.res[k],0);
-        let steal=Math.min(stock, 150 + stock*0.15);
-        const total=steal; let taken=0;
-        for(const k of stockKeys){ if(stock<=0) break; const take=Math.min(s.res[k], Math.floor(total*(s.res[k]/stock))); s.res[k]-=take; taken+=take; }
-        s.stats.skiffs++; log(s,`🏴‍☠️ Rival skiff stole ${taken} goods (150 flat + 15% of stock)! Post guards or use Depth Charge.`);
+        const saved=new Set(sk.saved||[]);
+        const unsavedFrac=(SKIFF_CRATES-saved.size)/SKIFF_CRATES;
+        // steal: 150 flat + 15% (×NG threat), only from unsaved crates, total loss capped ≤25% of stock
+        let steal=Math.min(stock*unsavedFrac, (150 + stock*0.15)*threatMul(s));
+        steal=Math.min(steal, stock*0.25);
+        let taken=0;
+        for(const k of stockKeys){ if(stock<=0) break; const take=Math.min(s.res[k]*unsavedFrac, steal*(s.res[k]/stock)); s.res[k]-=take; taken+=take; }
+        s.stats.skiffs++; log(s,`🏴‍☠️ Skiff looted ${Math.round(taken)} goods from ${SKIFF_CRATES-saved.size} unsaved crates (saved ${saved.size}/${SKIFF_CRATES}, loss capped ≤25% stock)!`);
       }
     }
   }
@@ -210,7 +248,21 @@ export function tick(s, dt){
   // --- day / biome progression ---
   if(s.dayT>=DAY_SECONDS){
     s.dayT=0; s.day++; s.biomeDay++;
+    // MiMo r2: measure food surplus/day (net food change + food consumed) for the storm cap
+    const netFood=(foodTotal(s)-(s._foodAtDayStart||0))+(s._foodEatenToday||0);
+    if(netFood>0) s.surplusPerDay=(s.surplusPerDay||12.8)*0.5+netFood*0.5;
+    s._foodAtDayStart=foodTotal(s); s._foodEatenToday=0; s.feedsToday=0;
+    // MiMo r2: barnacle regrows +2 armor/day (Closed Nets 3×)
+    s.host.armor=Math.min(100, s.host.armor + 2*(hasLaw(s,'closedNets')?3:1));
     s.host.health=Math.min(hostMax(s), s.host.health+HOST_REGEN); // +2/day regen
+    // MiMo r2: host <25% HP → forced drift (beast veers to a random biome, no choice)
+    if(healthFrac(s)<0.25 && s.forcedDriftDay!==s.day && !s.event){
+      s.forcedDriftDay=s.day;
+      const others=BIOMES.map((_,i)=>i).filter(i=>i!==s.biomeIdx);
+      const dest=others[Math.floor(Math.random()*others.length)];
+      log(s,`🌊 Host below 25% health — FORCED DRIFT to ${BIOMES[dest].name}! Crew works −20% until it recovers.`);
+      steerTo(s, dest, false);
+    }
     if(hasLaw(s,'openNets')) s.host.health=Math.max(0,s.host.health-4);
     if(hasLaw(s,'shellTax')) s.res.shellPlate+=2;
     if(hasLaw(s,'feastDay') && s.day%4===0 && foodTotal(s)>=15){ let need=15; const u=Math.min(s.res.ration,8); s.res.ration-=u; need-=u*2; if(need>0) s.res.driedKrill=Math.max(0,s.res.driedKrill-need); s.host.health=Math.min(hostMax(s),s.host.health+10); log(s,'🎉 Feast Day! The Leviathan is content.'); }
@@ -257,20 +309,56 @@ export function goalProgress(s){ if(!s.goal) return null; const g=GOALS.find(x=>
 
 function maybeEvent(s,b){
   const r=Math.random();
+  const tm=threatMul(s); // NG+ threat +20%/level (MiMo r2)
   if(r<0.16 && !(s.schoolT>0)){ s.schoolT=25; s.nodes.krill.bio=Math.min(100,s.nodes.krill.bio+40); log(s,'🐟 A fish school passes! Krill harvest ×1.8 for 25s.'); return; }
   if(r<0.26){ s.res.shellPlate+=3; s.res.rope+=2; log(s,'🚢 Salvaged a shipwreck: +3 Shell Plate, +2 Rope.'); return; }
-  if(b.hazard==='storm' && !s.storm && s.day-(s.lastStormDay??-9)>=2){ // ≥1 full day between storms
+  // MiMo r2: first storm only from day 4; ≥1 full day between storms
+  if(b.hazard==='storm' && s.day>=FIRST_STORM_DAY && !s.storm && s.day-(s.lastStormDay??-9)>=2){
     if(s.bigStormWarn){ s.bigStormWarn=0; s.storm={t:STORM_TELEGRAPH, level:3}; log(s,'🌪️ GREAT STORM (Lv3) approaching — 20s! Armor up!'); return; }
-    if(r<0.36){ s.bigStormWarn=1; log(s,'🌪️ A GREAT STORM is coming tomorrow — armor and Anchor Kits ready!'); return; }
-    if(r<0.55){ const level=b.id==='storm'?(r<0.42?1:r<0.5?2:3):1; s.storm={t:STORM_TELEGRAPH, level}; log(s,`⛈️ Storm Lv${level} approaching — 20s!`); return; }
+    if(r<0.36*tm){ s.bigStormWarn=1; log(s,'🌪️ A GREAT STORM is coming tomorrow — armor and Anchor Kits ready!'); return; }
+    if(r<0.55*tm){ const level=b.id==='storm'?(r<0.42?1:r<0.5?2:3):1; s.storm={t:STORM_TELEGRAPH, level}; log(s,`⛈️ Storm Lv${level} approaching — 20s!`); return; }
   }
-  if(b.hazard==='parasite' && r<0.4 && !s.parasite && !s.parasiteWarn){
+  if(b.hazard==='parasite' && r<0.4*tm && !s.parasite && !s.parasiteWarn){
     s.parasiteWarn={t:PARASITE_TELEGRAPH}; log(s,'🪱 Something moves in the kelp… a parasite approaches (20s)! Assign a Tender!');
-  } else if(b.hazard==='skiff' && r<0.4 && !s.skiff){
-    s.skiff={t:15}; log(s,'🏴‍☠️ Rival skiff on the horizon — 15s! Guards or Depth Charge!');
+  } else if(b.hazard==='skiff' && r<0.4*tm && !s.skiff){
+    s.skiff=makeSkiff(s); log(s,'🏴‍☠️ Rival skiff — 15s! Choose 2 crates to save, scare it off (25 food, 60%), or post guards!');
   }
 }
 
+// --- Skiff cargo choice (MiMo r2): stock split into 5 crates; player saves 2 (rewarded doubles to 4) ---
+export function makeSkiff(s){
+  const keys=['krill','kelp','driedKrill','ration'];
+  const crates=[];
+  for(let i=0;i<SKIFF_CRATES;i++){ const c={}; for(const k of keys) c[k]=Math.floor(s.res[k]/SKIFF_CRATES); crates.push(c); }
+  return {t:15, crates, saved:[], saveLimit:SKIFF_SAVE_BASE, scared:false};
+}
+export function crateLabel(c){ return Object.entries(c).filter(([,v])=>v>0).map(([k,v])=>`${v} ${k}`).join(' · ')||'empty'; }
+export function toggleCrate(s, idx){
+  if(!s.skiff) return false;
+  const saved=s.skiff.saved||(s.skiff.saved=[]);
+  const i=saved.indexOf(idx);
+  if(i>=0) saved.splice(i,1);
+  else if(saved.length<(s.skiff.saveLimit||SKIFF_SAVE_BASE)) saved.push(idx);
+  else { log(s,`Only ${s.skiff.saveLimit} crates can be saved — unmark one first.`); return false; }
+  return true;
+}
+export function scareSkiff(s, rng=Math.random){
+  if(!s.skiff || s.skiff.scared) return false;
+  if(foodTotal(s)<SCARE_COST){ log(s,'Not enough food to scare the skiff off (25 food).'); return false; }
+  let need=SCARE_COST; const u=Math.min(s.res.ration,Math.ceil(need/2)); s.res.ration-=u; need-=u*2;
+  if(need>0) s.res.driedKrill=Math.max(0,s.res.driedKrill-need);
+  s._foodEatenToday=(s._foodEatenToday||0)+SCARE_COST;
+  s.skiff.scared=true;
+  if(rng()<SCARE_CHANCE){ s.skiff=null; log(s,'📣 The crew scared the skiff off! (−25 food, 60% paid off)'); return true; }
+  log(s,'📣 The skiff held course — the scare failed (60% chance). Choose crates to save!');
+  return true;
+}
+export function doubleSavedCrates(s){ // rewarded: double the number of crates you may save
+  if(!s.skiff) return false;
+  s.skiff.saveLimit=Math.min(SKIFF_CRATES,(s.skiff.saveLimit||SKIFF_SAVE_BASE)*2);
+  log(s,`💥 Depth Charge! You may now save ${s.skiff.saveLimit} crates.`);
+  return true;
+}
 export function claimChest(s, doubled){
   if(!s.chest) return null;
   const mul=doubled?2:1; const got={};
@@ -313,7 +401,9 @@ export function applyLaw(s,law){ s.laws=s.laws||[]; if(law && !s.laws.includes(l
 export function nextHint(s){
   if(s.parasiteWarn) return 'NEXT: assign a Tender NOW — parasite latches in '+Math.ceil(s.parasiteWarn.t)+'s!';
   if(s.storm) return 'NEXT: storm Lv'+s.storm.level+' in '+Math.ceil(s.storm.t)+'s — scrape less barnacle, armor up!';
-  if(s.skiff) return 'NEXT: skiff in '+Math.ceil(s.skiff.t)+'s — Depth Charge or 2 Guards!';
+  if(s.skiff) return 'NEXT: skiff in '+Math.ceil(s.skiff.t)+'s — save crates (side panel), scare it off, or 2 Guards!';
+  if(healthFrac(s)<0.25) return 'NEXT: host <25% — feed NOW or it forced-drifts (crew −20%)!';
+  if(healthFrac(s)<0.5) return 'NEXT: host <50% — growth locked. Feed it back above 50%.';
   if(s.parasite) return 'NEXT: assign a Tender (job) to remove the parasite!';
   if(s.host.health<35) return 'NEXT: feed the Leviathan — staff a Feed Trough!';
   if(!s.plots.some(p=>p.building==='trough')) return 'NEXT: build a Feed Trough to keep the host alive.';
@@ -332,7 +422,9 @@ export function warnings(s){
   if(s.host.health<30) w.push(`LEVIATHAN HEALTH ${Math.round(s.host.health)} — feed it or it dives!`);
   if(s.parasiteWarn) w.push(`PARASITE IN ${Math.ceil(s.parasiteWarn.t)}s — assign a Tender!`);
   if(s.storm) w.push(`STORM Lv${s.storm.level} IN ${Math.ceil(s.storm.t)}s!`);
-  if(s.skiff) w.push(`SKIFF IN ${Math.ceil(s.skiff.t)}s — Depth Charge!`);
+  if(s.skiff) w.push(`SKIFF IN ${Math.ceil(s.skiff.t)}s — SAVE CRATES!`);
+  if(healthFrac(s)<0.5 && healthFrac(s)>=0.25) w.push(`HOST ${Math.round(healthFrac(s)*100)}% — GROWTH LOCKED (<50%)`);
+  if(healthFrac(s)<0.25) w.push(`HOST ${Math.round(healthFrac(s)*100)}% — FORCED DRIFT RISK, CREW −20%`);
   if(s.parasite) w.push(`PARASITE: ${Math.ceil(s.parasite.t)}s to remove!`);
   if(warmthCover(s)<50) w.push('CREW COLD: build Braziers / Tents');
   return w;

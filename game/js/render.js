@@ -125,7 +125,7 @@ export function draw(ctx,W,H,s,t,selPlot){
   for(let i=0;i<s.plots.length;i++){
     const p=s.plots[i]; const r=plotRect(W,H,p); r.y+=bob;
     if(!p.unlocked){ ctx.fillStyle='rgba(20,50,40,.55)'; ctx.fillRect(r.x,r.y,r.w,r.h);
-      ctx.fillStyle='rgba(255,255,255,.95)'; ctx.font='13px Georgia'; ctx.textAlign='center'; ctx.fillText('🌱',r.x+r.w/2,r.y+r.h/2+5); continue; }
+      ctx.fillStyle='rgba(255,255,255,.95)'; ctx.font='14px Georgia'; ctx.textAlign='center'; ctx.fillText('🌱',r.x+r.w/2,r.y+r.h/2+5); continue; }
     ctx.fillStyle = i===selPlot ? '#8a6d3b' : '#6b5433';
     ctx.fillRect(r.x,r.y,r.w,r.h);
     ctx.strokeStyle= i===selPlot ? '#ffd98a':'rgba(0,0,0,.4)'; ctx.lineWidth= i===selPlot?3:1; ctx.strokeRect(r.x,r.y,r.w,r.h);
@@ -133,11 +133,11 @@ export function draw(ctx,W,H,s,t,selPlot){
       const bd=BUILDINGS[p.building];
       ctx.font=`${Math.min(30,r.h*0.62)}px serif`; ctx.textAlign='center';
       ctx.fillText(bd.icon, r.x+r.w/2, r.y+r.h*0.66);
-      if((p.level||1)===2){ ctx.fillStyle='#ffd98a'; ctx.font='bold 10px Georgia'; ctx.fillText('Lv2',r.x+r.w-13,r.y+11); }
-      if(p.staff.length){ ctx.fillStyle='#ffd98a'; ctx.font='bold 11px Georgia'; ctx.fillText('👷'.repeat(p.staff.length), r.x+r.w/2, r.y+r.h-3); }
+      if((p.level||1)===2){ ctx.fillStyle='#ffd98a'; ctx.font='bold 14px Georgia'; ctx.fillText('Lv2',r.x+r.w-13,r.y+11); }
+      if(p.staff.length){ ctx.fillStyle='#ffd98a'; ctx.font='bold 14px Georgia'; ctx.fillText('👷'.repeat(p.staff.length), r.x+r.w/2, r.y+r.h-3); }
       if(p.building==='brazier'){ ctx.fillStyle='rgba(255,150,50,.25)'; ctx.beginPath(); ctx.arc(r.x+r.w/2,r.y+r.h/2,r.w*0.9,0,7); ctx.fill(); }
     } else {
-      ctx.fillStyle='rgba(255,255,255,.88)'; ctx.font='bold 12px Georgia'; ctx.textAlign='center'; ctx.fillText('empty plot',r.x+r.w/2,r.y+r.h/2+4);
+      ctx.fillStyle='rgba(255,255,255,.88)'; ctx.font='bold 14px Georgia'; ctx.textAlign='center'; ctx.fillText('empty plot',r.x+r.w/2,r.y+r.h/2+4);
     }
   }
 
@@ -150,7 +150,7 @@ export function draw(ctx,W,H,s,t,selPlot){
     const bio=s.nodes[k].bio;
     ctx.fillStyle='rgba(0,0,0,.5)'; ctx.fillRect(nx-22,ny+6,44,6);
     ctx.fillStyle= bio<15?'#e85d4f':'#7be0a3'; ctx.fillRect(nx-22,ny+6,44*bio/100,6);
-    ctx.font='bold 12px Georgia'; const nl=`${k} ×${s.harvestAssign[k]||0}`; const nw=ctx.measureText(nl).width;
+    ctx.font='bold 14px Georgia'; const nl=`${k} ×${s.harvestAssign[k]||0}`; const nw=ctx.measureText(nl).width;
     ctx.fillStyle='rgba(6,34,46,.82)'; ctx.fillRect(nx-nw/2-5,ny+12,nw+10,17);
     ctx.fillStyle='#fff'; ctx.fillText(nl,nx,ny+25); ctx.font='26px serif';
   }
@@ -161,7 +161,7 @@ export function draw(ctx,W,H,s,t,selPlot){
     ctx.fillStyle = c.sick>50 ? '#b8a24a' : '#f2c14e';
     ctx.beginPath(); ctx.arc(cx,cy-12,5,0,7); ctx.fill();
     ctx.fillStyle='#31587a'; ctx.fillRect(cx-4,cy-8,8,10);
-    ctx.font='bold 12px Georgia'; ctx.textAlign='center';
+    ctx.font='bold 14px Georgia'; ctx.textAlign='center';
     const nameY=cy-22-(c.id%3)*11;
     ctx.lineWidth=3; ctx.strokeStyle='rgba(255,255,255,.92)'; ctx.strokeText(c.name,cx,nameY);
     ctx.fillStyle='#0b2a3a'; ctx.fillText(c.name,cx,nameY);

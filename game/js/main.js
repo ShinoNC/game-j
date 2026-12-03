@@ -1,6 +1,6 @@
 // main.js — boot, game loop, input wiring for Leviathan's Wake.
 import {freshState, BUILDINGS, HOOKS_AFTER, scoreOf} from './state.js';
-import {tick, tryBuild, demolish, assignStaff, setJob, steerTo, log, foodTotal, tryUpgrade, applyLaw, feedLeviathan, claimChest, reviveColonist} from './sim.js';
+import {tick, tryBuild, demolish, assignStaff, setJob, steerTo, log, foodTotal, tryUpgrade, applyLaw, feedLeviathan, claimChest, reviveColonist, toggleCrate, scareSkiff, doubleSavedCrates} from './sim.js';
 import {draw, plotAt} from './render.js';
 import {buildMenu, refreshBuildMenu, refreshHud, refreshSide, refreshBottomBar, showModal, steerModal, lawModal, scoreCardHtml, awayModal} from './ui.js';
 import {saveGame, loadGame, hasSave} from './save.js';
@@ -20,7 +20,7 @@ let S=null, selPlot=-1, selType=null, t=0, lastSave=0, started=false;
 function startGame(seed, daily, ng=0){
   S=freshState(seed, ng); S.daily=!!daily;
   if(daily){ S.biomeIdx=seed%7; log(S,'📅 Daily Migration — same sea for every captain today.'); }
-  if(ng) log(S,`🔁 New Game+${ng}: host max ${100+30*ng}, armor ${60+15*ng}, yields +${50*ng}%.`);
+  if(ng) log(S,`🔁 New Game+${ng}: host max ${100+30*ng}, armor ${60+15*ng}, yields +${30*ng}%, threat +${20*ng}%.`);
   document.getElementById('title').style.display='none';
   started=true; chord();
   log(S,'Welcome aboard the Leviathan. Feed your crew — and the beast.');
@@ -76,25 +76,30 @@ cv.addEventListener('click',e=>{
   else selPlot=-1;
 });
 document.querySelectorAll('#speed button').forEach(b=>b.onclick=()=>{ const sp=+b.dataset.sp; if(sp===0) S.paused=!S.paused; else {S.speed=sp; S.paused=false;} blip(500,.05); });
+// CG checklist: do NOT bind Escape / Ctrl+W (browser-reserved). Space/1/2/4/M only.
 addEventListener('keydown',e=>{
   if(!started) return;
   if(e.code==='Space'){ S.paused=!S.paused; e.preventDefault(); }
   if(e.key==='1'){S.speed=1;S.paused=false;} if(e.key==='2'){S.speed=2;S.paused=false;} if(e.key==='4'){S.speed=4;S.paused=false;}
-  if(e.key==='m'||e.key==='M') setMuted(!isMuted());
-  if(e.key==='Escape') selPlot=-1;
+  if(e.key==='m'||e.key==='M'){ setMuted(!isMuted()); syncMuteBtn(); }
 });
+function syncMuteBtn(){ const b=document.getElementById('btnMute'); if(b) b.textContent=isMuted()?'🔇':'🔊'; }
+const muteBtn=document.getElementById('btnMute');
+if(muteBtn) muteBtn.onclick=()=>{ setMuted(!isMuted()); syncMuteBtn(); };
 
 const cb={
   staff:d=>{ assignStaff(S,selPlot,d); blip(650,.05); if(d>0&&(S.tut||0)===1) S.tut=2; if(d>0&&(S.tut||0)===2&&S.plots[selPlot]&&S.plots[selPlot].building==='trough') S.tut=3; },
   upgrade:()=>{ if(tryUpgrade(S,selPlot)){ chord(); S.stats.builds=(S.stats.builds||0)+1; } else blip(180,.15,'square'); },
   demolish:()=>{ demolish(S,selPlot); blip(300,.1); },
   harvest:(k,d)=>{ S.harvestAssign[k]=Math.max(0,Math.min(6,(S.harvestAssign[k]||0)+d)); blip(650,.05); },
+  crate:idx=>{ if(toggleCrate(S,idx)) blip(700,.06); else blip(180,.12,'square'); },
+  scare:()=>{ if(scareSkiff(S)) chord(); else blip(180,.12,'square'); },
   job:(id,job)=>{ setJob(S,id,job); blip(650,.05); },
   hook:kind=>{
     // Monetization hooks (simulated rewarded ads — real SDK ads at registration). None in the first 180s.
     if((S.playT||0)<HOOKS_AFTER){ log(S,'Hooks unlock after 3:00 of play.'); return; }
     S.hooks[kind]=(S.hooks[kind]||0)+1;
-    if(kind==='depth'){ if(S.skiff){ S.skiff=null; log(S,'💥 Depth Charge! Skiff driven off.'); } else { S.res.krill+=40; log(S,'💥 Depth Charge! +40 krill surfaced.'); } }
+    if(kind==='depth'){ if(S.skiff){ doubleSavedCrates(S); } else { S.res.krill+=40; log(S,'💥 Depth Charge! +40 krill surfaced.'); } }
     else if(kind==='foodCrate'){ S.res.driedKrill+=25; S.res.ration+=8; log(S,'📦 Food Crate: +25 dried krill, +8 rations.'); }
     else if(kind==='warmFront'){ S.host.armor=Math.min(100,S.host.armor+15); log(S,'🌡️ Warm Front: armor +15.'); }
     else if(kind==='revive'){ if(reviveColonist(S)) log(S,'💚 Revive used (1/day).'); else log(S,'Revive already used today.'); }

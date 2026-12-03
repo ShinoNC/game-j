@@ -1,6 +1,6 @@
 // selftest.js — runSelfTests(): invariant checks over sim + save round-trip.
-import {freshState, DAY_SECONDS, ARMOR_FLOOR, HOST_REGEN, hostMax, scoreOf, unlocked} from './state.js';
-import {tick, tryBuild, assignStaff, foodTotal, tryUpgrade, goalProgress, nextHint, applyLaw, steerTo, claimChest, reviveColonist} from './sim.js';
+import {freshState, DAY_SECONDS, ARMOR_FLOOR, HOST_REGEN, hostMax, scoreOf, unlocked, threatMul, yieldMul} from './state.js';
+import {tick, tryBuild, assignStaff, foodTotal, tryUpgrade, goalProgress, nextHint, applyLaw, steerTo, claimChest, reviveColonist, stormDamage, feedLeviathan, makeSkiff, toggleCrate, scareSkiff, doubleSavedCrates, killColonist} from './sim.js';
 import {LAWS} from './state.js';
 import {saveGame, loadGame, clearSave} from './save.js';
 
@@ -46,14 +46,60 @@ export function runSelfTests(){
     ok('fresh deterministic shape', JSON.stringify(a.res)===JSON.stringify(b2.res));
     // --- MiMo round 1 ---
     ok('DAY_SECONDS=105', DAY_SECONDS===105);
-    // storm formula: dmg=max(6,40-armor), armor floor 12
+    // --- MiMo round 2 threat model: dmg = mult × max(6, 40+8ng−armor), Lv1 floored 7, cap ≤3d surplus ---
     const s4=freshState(31337); s4.host.armor=60; s4.host.health=90; s4.storm={t:0.05,level:1};
     tick(s4,0.1);
-    ok('storm Lv1 dmg=6 at armor 60', Math.round(s4.host.health)===84);
+    ok('r2 storm Lv1 dmg=7 at armor 60', Math.round(s4.host.health)===83);
     const s5=freshState(31338); s5.host.armor=ARMOR_FLOOR; s5.host.health=90; s5.storm={t:0.05,level:1};
     tick(s5,0.1);
-    ok('storm Lv1 dmg=28 at armor floor 12', Math.round(s5.host.health)===62);
+    ok('r2 storm capped at 3d surplus (19 HP)', Math.round(s5.host.health)===90-19);
     ok('armor never below floor', s5.host.armor>=ARMOR_FLOOR);
+    // NG scaling: base 40+8ng, threat +20%/ng, yields +30%/ng
+    const ngS=freshState(5,2); ngS.host.armor=60;
+    ok('r2 NG2 storm base uses 40+16', stormDamage(ngS,2)===Math.min(Math.round(1.5*Math.max(6,56-60)), Math.floor(3*12.8/2)));
+    ok('r2 threatMul NG2 = 1.4', Math.abs(threatMul(ngS)-1.4)<1e-9);
+    ok('r2 yieldMul NG2 = 1.6', Math.abs(yieldMul(ngS)-1.6)<1e-9);
+    // Lv1 7–8 dmg ≈ 1.15 days surplus at default surplus 12.8 (heal cost 2 food/HP)
+    const sD=freshState(6); sD.host.armor=60;
+    const d1=stormDamage(sD,1);
+    ok('r2 Lv1 dmg 7-8', d1>=7&&d1<=8);
+    ok('r2 Lv1 ≈1.15d surplus', Math.abs(d1*2/12.8-1.15)<0.2);
+    // first storm not before day 4: maybeEvent gate (day 1-3 storm biome, many rolls → no storm)
+    const sE=freshState(7); sE.biomeIdx=4; sE.day=2; sE.dayT=DAY_SECONDS-0.05;
+    for(let i=0;i<40;i++){ sE.dayT=DAY_SECONDS-0.05; tick(sE,0.1); sE.day=2; sE.biomeDay=0; sE.event=null; sE.paused=false; }
+    ok('r2 no storm before day 4', !sE.storm && !sE.bigStormWarn);
+    // barnacle regrow +2 armor/day
+    const sF=freshState(8); sF.host.armor=40; sF.dayT=DAY_SECONDS-0.05; tick(sF,0.1);
+    ok('r2 barnacle +2 armor/day', Math.round(sF.host.armor)===42);
+    // feed diminishing: 3 full (+15) then +8; growth locked <50%
+    const sG=freshState(9); sG.res.ration=100; sG.host.health=90; sG.host.growth=0;
+    feedLeviathan(sG); feedLeviathan(sG); feedLeviathan(sG);
+    const gAfter3=sG.host.growth; feedLeviathan(sG);
+    ok('r2 feed diminishing 15,15,15,8', gAfter3===45 && sG.host.growth===53);
+    const sH=freshState(10); sH.res.ration=100; sH.host.health=40; sH.host.growth=100; // 40% <50%
+    feedLeviathan(sH);
+    ok('r2 growth locked <50% HP', sH.host.growth===100 && Math.round(sH.host.health)===55);
+    // skiff cargo choice: save 2/5, rewarded doubles to 4, loss ≤25% stock
+    const sI=freshState(11); sI.res.krill=1000; sI.res.kelp=0; sI.res.driedKrill=0; sI.res.ration=0;
+    sI.skiff=makeSkiff(sI);
+    toggleCrate(sI,0); toggleCrate(sI,1);
+    ok('r2 crate save limit 2', toggleCrate(sI,2)===false && sI.skiff.saved.length===2);
+    doubleSavedCrates(sI); toggleCrate(sI,2); toggleCrate(sI,3);
+    ok('r2 rewarded doubles saved crates', sI.skiff.saved.length===4);
+    const sJ=freshState(12); sJ.res.krill=1000; sJ.res.kelp=0; sJ.res.driedKrill=0; sJ.res.ration=0;
+    sJ.skiff=makeSkiff(sJ); sJ.skiff.t=0.05; tick(sJ,0.1);
+    ok('r2 skiff loss capped ≤25% stock', sJ.res.krill>=750);
+    // scare off: 25 food, 60% (seeded rng)
+    const sK=freshState(13); sK.res.ration=20; sK.skiff=makeSkiff(sK);
+    ok('r2 scare success at rng<0.6', scareSkiff(sK,()=>0.5)===true && sK.skiff===null);
+    const sL=freshState(14); sL.res.ration=20; sL.skiff=makeSkiff(sL);
+    scareSkiff(sL,()=>0.9);
+    ok('r2 scare fail keeps skiff', !!sL.skiff && sL.skiff.scared===true);
+    // epitaph + grief ripple
+    const sM=freshState(15); const victim=sM.colonists[0]; const mate=sM.colonists.find(c=>c.job===victim.job&&c.id!==victim.id);
+    killColonist(sM, victim, 'test');
+    ok('r2 epitaph card set', !!sM.epitaph && sM.epitaph.name===victim.name && sM.epitaph.t===1.5);
+    ok('r2 grief ripple −15% 1 day', !mate || mate.griefDay===sM.day+1);
     // regen +2/day
     const s6=freshState(4242); s6.host.health=50; s6.dayT=DAY_SECONDS-0.05; tick(s6,0.1);
     ok('host regen +2/day', Math.round(s6.host.health)===50+HOST_REGEN);
@@ -67,10 +113,10 @@ export function runSelfTests(){
     const s8=freshState(88);
     ok('first 3 buildings unlocked', unlocked(s8,'tent')&&unlocked(s8,'rack')&&unlocked(s8,'trough'));
     ok('galley locked day 1', !unlocked(s8,'galley') && tryBuild(s8,0,'galley')===false);
-    // skiff steal flat 150 + 15%
-    const s9=freshState(99); s9.res.krill=1000; s9.res.kelp=0; s9.res.driedKrill=0; s9.res.ration=0; s9.skiff={t:0.05};
+    // skiff steal flat 150 + 15%, capped ≤25% stock (MiMo r2)
+    const s9=freshState(99); s9.res.krill=1000; s9.res.kelp=0; s9.res.driedKrill=0; s9.res.ration=0; s9.skiff=makeSkiff(s9); s9.skiff.t=0.05;
     tick(s9,0.1);
-    ok('skiff steals 150+15% of stock', Math.abs(s9.res.krill-(1000-300))<2);
+    ok('skiff steals 150+15% capped at 25%', Math.abs(s9.res.krill-(1000-250))<2);
     // parasite fail kills lowest-skill colonist
     const s10=freshState(111); s10.colonists[0].skill=3; s10.colonists[1].skill=1; s10.parasite={t:0.05};
     const before=s10.colonists.length; tick(s10,0.1);

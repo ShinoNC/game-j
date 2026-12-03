@@ -18,7 +18,8 @@ function base(seed){
   return s;
 }
 export function staged(n){
-  if(n===1){ const s=base(101); s.biomeIdx=1; s.schoolT=20; log(s,'🐟 A fish school passes! Krill harvest ×1.8.'); log(s,'Krill Bloom at peak — racks full, host thriving.'); return {s, sel:3, freeze:true}; }
+  // MiMo r2 / CG thumbnail: action frame — cross-section colony + storm telegraph (shot 1 = store thumbnail)
+  if(n===1){ const s=base(101); s.biomeIdx=4; s.storm={t:12,level:2}; s.schoolT=0; log(s,'⛈️ Storm Lv2 approaching — 20s! Armor up!'); log(s,'Storm Reach — full colony on the beast, storm closing in.'); return {s, sel:3, freeze:true}; }
   if(n===2){ const s=base(202); s.biomeIdx=4; s.host.health=41; s.storm={t:14,level:2}; log(s,'⛈️ Storm Lv2 approaching — 20s!');
     s.res.ration=3; s.res.driedKrill=4; log(s,'⛈️ Storm! Host takes 0 damage (armor held).'); log(s,'🪱 Parasite latched on!'); return {s, sel:-1, freeze:true}; }
   if(n===3){ const s=base(303); s.biomeIdx=2; s.visited=[0,1,2,3,4,6];

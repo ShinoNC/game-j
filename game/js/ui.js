@@ -1,6 +1,6 @@
 // ui.js — DOM HUD, build menu, side panel, modals.
 import {BUILDINGS, RES_LABEL, BIOMES, JOBS, BIOME_DAYS, TRAITS, hostMax, HOST_REGEN, unlocked, unlockHint, scoreOf, HOOKS_AFTER} from './state.js';
-import {canAfford, foodTotal, housing, warnings, biome, goalProgress, nextHint, traitOf, upgradeCost} from './sim.js';
+import {canAfford, foodTotal, housing, warnings, biome, goalProgress, nextHint, traitOf, upgradeCost, crateLabel} from './sim.js';
 
 const $=id=>document.getElementById(id);
 const fmt=n=>Math.floor(n).toLocaleString('en-US');
@@ -53,9 +53,16 @@ export function refreshHud(s){
   if(ch){ if(s.chapter){ ch.style.display='flex'; document.getElementById('chName').textContent=s.chapter.name.toUpperCase(); } else ch.style.display='none'; }
   const tt=document.getElementById('tut');
   if(tt){ const steps=['1️⃣ TAP the 🐚 Barnacle node (right side) to scrape building material.','2️⃣ TAP "Feed Host" in the bottom bar (or tap the beast) — a fed host grows new land!'];
-    if((s.tut||0)<2){ tt.style.display='block'; tt.innerHTML='TUTORIAL '+steps[s.tut||0]+' <button id="tutSkip" style="font-size:12px;padding:2px 8px">Skip</button>';
+    if((s.tut||0)<2){ tt.style.display='block'; tt.innerHTML='TUTORIAL '+steps[s.tut||0]+' <button id="tutSkip" style="font-size:14px;padding:2px 8px">Skip</button>';
       const sk=document.getElementById('tutSkip'); if(sk) sk.onclick=()=>{ s.tut=2; }; }
     else tt.style.display='none'; }
+  // epitaph card (1.5s) on colonist death (MiMo r2)
+  const ep=document.getElementById('epitaph');
+  if(ep){ if(s.epitaph){ ep.style.display='flex';
+      document.getElementById('epName').textContent='✝ '+s.epitaph.name.toUpperCase()+' — '+s.epitaph.job;
+      document.getElementById('epCause').textContent=s.epitaph.cause;
+      document.getElementById('epWords').textContent=s.epitaph.words;
+    } else ep.style.display='none'; }
   const w=warnings(s);
   const wel=$('warn');
   if(w.length){ wel.style.display='block'; wel.textContent='⚠️ '+w[0]; } else wel.style.display='none';
@@ -89,9 +96,18 @@ export function refreshSide(s, selPlot, cb){
   html+='<div style="margin-top:6px"><b>Colonists</b> <small>(scroll →)</small></div><div id="roster">';
   for(const c of s.colonists){
     const tr=traitOf(c);
-    html+=`<div class="rcard" title="${tr.desc}"><b>${c.name}${c.sick>30?' 🤒':''}</b>${tr.name}<br>skill ${c.skill||1} · mood ${c.mood}<br>🍽${Math.round(c.food)} 💧${Math.round(c.water)}<select data-job="${c.id}">${JOBS.map(j=>`<option ${j===c.job?'selected':''}>${j}</option>`).join('')}</select></div>`;
+    html+=`<div class="rcard" title="${tr.desc}"><b>${c.name}${c.sick>30?' 🤒':''}${(c.griefDay||0)>=s.day?' 🕯':''}</b>${tr.name}<br>skill ${c.skill||1} · mood ${c.mood}${(c.griefDay||0)>=s.day?' · grief −15%':''}<br>🍽${Math.round(c.food)} 💧${Math.round(c.water)}<select data-job="${c.id}">${JOBS.map(j=>`<option ${j===c.job?'selected':''}>${j}</option>`).join('')}</select></div>`;
   }
   html+='</div>';
+  // MiMo r2: skiff cargo choice — save 2 of 5 crates during the 15s telegraph
+  if(s.skiff){
+    const saved=s.skiff.saved||[];
+    html+=`<div style="margin-top:6px"><b>🏴‍☠️ SKIFF ${Math.ceil(s.skiff.t)}s — save ${s.skiff.saveLimit||2} crates (${saved.length}/${s.skiff.saveLimit||2})</b></div>`;
+    (s.skiff.crates||[]).forEach((c,i)=>{
+      html+=`<div class="crow"><span>Crate ${i+1}: ${crateLabel(c)}</span><button data-crate="${i}">${saved.includes(i)?'✅ Saved':'Save'}</button></div>`;
+    });
+    html+=`<div class="crow"><span>Scare off: 25 food, 60%</span><button id="scareSkiff" ${s.skiff.scared?'disabled':''}>📣 Scare</button></div>`;
+  }
   const hooksOn=(s.playT||0)>=HOOKS_AFTER;
   html+=`<div style="margin-top:6px">`+
     (s.skiff?`<button id="hookDepth">💥 Depth Charge — repel skiff! (rewarded)</button> `:'')+
@@ -100,6 +116,8 @@ export function refreshSide(s, selPlot, cb){
     `<button id="hookSong">🎵 Leviathan Song (rewarded)</button></div>`+
     (hooksOn?'':`<div><small>Rewarded hooks unlock after 3:00 of play (${Math.max(0,Math.ceil(HOOKS_AFTER-(s.playT||0)))}s left).</small></div>`);
   el.innerHTML=html;
+  el.querySelectorAll('[data-crate]').forEach(btn=>btn.onclick=()=>cb.crate(+btn.dataset.crate));
+  const scb=$('scareSkiff'); if(scb) scb.onclick=()=>cb.scare();
   el.querySelectorAll('[data-h]').forEach(btn=>btn.onclick=()=>{ const [k,d]=btn.dataset.h.split('|'); cb.harvest(k,+d); });
   el.querySelectorAll('[data-job]').forEach(sel=>sel.onchange=()=>cb.job(+sel.dataset.job, sel.value));
   const hd=$('hookDepth'); if(hd) hd.onclick=()=>cb.hook('depth');
@@ -118,7 +136,7 @@ export function refreshBottomBar(s, selPlot, cb){
   } else if(p && p.unlocked){
     btns=[['🏗 Build here (menu ↓)',()=>cb.focusBuild()],['🐋 Feed Host (−30 food)',()=>cb.feed()],['🦐 Harvest +',()=>cb.harvest('krill',1)]];
   } else if(s.skiff){
-    btns=[['💥 Depth Charge!',()=>cb.hook('depth')],['🐋 Feed Host',()=>cb.feed()],['⏸ Pause',()=>cb.pause()]];
+    btns=[['💥 Depth Charge (save ×2 crates)',()=>cb.hook('depth')],['📣 Scare off (25 food)',()=>cb.scare()],['⏸ Pause',()=>cb.pause()]];
   } else {
     btns=[['🐋 Feed Host (−30 food)',()=>cb.feed()],['🦐 Harvest +',()=>cb.harvest('krill',1)],['⏸ Pause',()=>cb.pause()]];
   }
