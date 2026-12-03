@@ -1,6 +1,6 @@
 // ui.js — DOM HUD, build menu, side panel, modals.
 import {BUILDINGS, RES_LABEL, BIOMES, JOBS, BIOME_DAYS, TRAITS, hostMax, HOST_REGEN, unlocked, unlockHint, scoreOf, HOOKS_AFTER} from './state.js';
-import {canAfford, foodTotal, housing, warnings, biome, goalProgress, nextHint, traitOf, upgradeCost, crateLabel} from './sim.js';
+import {canAfford, foodTotal, housing, warnings, biome, goalProgress, nextHint, traitOf, upgradeCost, crateLabel, stormDamage} from './sim.js';
 
 const $=id=>document.getElementById(id);
 const fmt=n=>Math.floor(n).toLocaleString('en-US');
@@ -27,19 +27,40 @@ export function refreshBuildMenu(s, selType){
                       : `🔒 ${b.name}<small>${unlockHint(key)}</small>`;
   });
 }
+// Skill §8.2: threat countdown cards in the right column — name + big seconds + counter.
+export function refreshThreats(s){
+  const el=document.getElementById('threats'); if(!el) return;
+  const cards=[];
+  if(s.bigStormWarn) cards.push(`<div class="tcard storm"><div><span class="tname">🌪️ GREAT STORM</span><span class="tsub">Lv3 hits tomorrow — armor up!</span></div><div class="tsecs">1d</div></div>`);
+  if(s.storm) cards.push(`<div class="tcard storm"><div><span class="tname">⛈️ STORM Lv${s.storm.level||1}</span><span class="tsub">~${stormDamage(s,s.storm.level||1)} HP dmg · armor ${Math.round(s.host.armor)}</span></div><div class="tsecs">${Math.ceil(s.storm.t)}s</div></div>`);
+  if(s.skiff) cards.push(`<div class="tcard skiff"><div><span class="tname">🏴‍☠️ RIVAL SKIFF</span><span class="tsub">Save ${s.skiff.saveLimit||2} crates · scare 25 food</span></div><div class="tsecs">${Math.ceil(s.skiff.t)}s</div></div>`);
+  if(s.parasiteWarn) cards.push(`<div class="tcard parasite"><div><span class="tname">🪱 PARASITE</span><span class="tsub">Assign a Tender to scare it off!</span></div><div class="tsecs">${Math.ceil(s.parasiteWarn.t)}s</div></div>`);
+  if(s.parasite) cards.push(`<div class="tcard parasite"><div><span class="tname">🪱 PARASITE LATCHED</span><span class="tsub">Tender removes it — or lowest skill dies</span></div><div class="tsecs">${Math.ceil(s.parasite.t)}s</div></div>`);
+  if(!cards.length){
+    const b=biome(s);
+    const hz={storm:'storms — armor up',parasite:'parasites — keep a Tender ready',skiff:'rival skiffs — post guards'}[b.hazard];
+    cards.push(hz
+      ? `<div class="tcard calm"><div><span class="tname">⚠ ${b.name.toUpperCase()}</span><span class="tsub">Hazard: ${hz}</span></div><div class="tsecs">—</div></div>`
+      : `<div class="tcard calm"><div><span class="tname">🌊 CALM SEAS</span><span class="tsub">No threat in ${b.name}</span></div><div class="tsecs">✓</div></div>`);
+  }
+  el.innerHTML=cards.join('');
+}
 export function refreshHud(s){
   const b=biome(s);
-  const items=[['🦐',s.res.krill],['🌿',s.res.kelp],['🐚',s.res.barnacle],['💧',s.res.water],
-    ['🧶',s.res.rope],['🛖',s.res.thatch],['🛡️',s.res.shellPlate],['🍲',s.res.ration],['🔧',s.res.tools],['⚓',s.res.anchorKit]];
+  // Skill §8.5: grouped strip — RAW harvest, MADE goods, then hero numbers big.
+  const raw=[['🦐',s.res.krill],['🌿',s.res.kelp],['🐚',s.res.barnacle],['💧',s.res.water]];
+  const made=[['🐟',s.res.driedKrill],['🫙',s.res.kelpPaste],['🧶',s.res.rope],['🛖',s.res.thatch],['🛡️',s.res.shellPlate],['🍲',s.res.ration],['🔧',s.res.tools],['⚓',s.res.anchorKit]];
+  const grp=(label,items)=>`<span class="rgroup"><small class="glabel">${label}</small>`+items.map(([ic,v])=>`<span>${ic} <b>${fmt(v)}</b></span>`).join('')+`</span>`;
   $('resbar').innerHTML =
-    items.map(([ic,v])=>`<span>${ic} <b>${fmt(v)}</b></span>`).join('') +
-    `<span>🍽️ FOOD <b class="hero-num">${fmt(foodTotal(s))}</b></span>` +
-    `<span>🐋 HOST <b class="hero-num">${Math.round(s.host.health)}/${hostMax(s)}</b> · +${HOST_REGEN}/day · armor <b>${Math.round(s.host.armor)}</b></span>` +
-    `<span>👥 <b>${s.colonists.length}/${housing(s)}</b></span>` +
+    grp('RAW',raw) + grp('MADE',made) +
+    `<span class="rgroup"><span>🍽️ FOOD <b class="hero-num">${fmt(foodTotal(s))}</b></span>` +
+    `<span>🐋 HOST <b class="hero-num">${Math.round(s.host.health)}/${hostMax(s)}</b> · +${HOST_REGEN}/day · armor <b>${Math.round(s.host.armor)}</b></span></span>` +
+    `<span class="rgroup"><span>👥 <b>${s.colonists.length}/${housing(s)}</b></span>` +
     `<span>📅 DAY <b>${s.day}</b> · ${b.name} (${BIOME_DAYS-s.biomeDay}d left)</span>` +
     `<span>🌱 growth <b>${Math.floor(s.host.growth)}/500</b></span>` +
     (s.laws&&s.laws.length?`<span>📜 <b>${s.laws.length}</b> laws</span>`:'') +
-    (()=>{ const g=goalProgress(s); return g?`<span>🎯 ${g.text} <b>${g.have}/${g.need}</b></span>`:''; })();
+    (()=>{ const g=goalProgress(s); return g?`<span>🎯 ${g.text} <b>${g.have}/${g.need}</b></span>`:''; })() + `</span>`;
+  refreshThreats(s);
   const nx=document.getElementById('next'); if(nx) nx.textContent=nextHint(s);
   // biome timeline: 7 pinned cells
   const tl=document.getElementById('timeline');

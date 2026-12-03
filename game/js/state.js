@@ -58,14 +58,16 @@ export const RECIPES = {
   anchor:{in:{rope:2,shellPlate:1}, out:{anchorKit:1}, cycle:12},
 };
 
+// Skill §9.2 (03/12): one bold palette per biome — saturated sky/sea + a visible
+// sun disc in the biome's own colour, so each phase reads at thumbnail size.
 export const BIOMES = [
-  {id:'shoals', name:'Calm Shoals',    sky:['#7ec8e3','#cfeef7'], sea:'#1d7ea6', yields:{krill:1,kelp:1,barnacle:0.6}, hazard:'none',  desc:'Gentle water. Learn the ropes.'},
-  {id:'bloom',  name:'Krill Bloom',    sky:['#f2b8c6','#ffe3ec'], sea:'#2a6f97', yields:{krill:2.2,kelp:0.7,barnacle:0.5}, hazard:'none', desc:'The sea turns pink with food.'},
-  {id:'kelp',   name:'Kelp Forest',    sky:['#9fd8b4','#e6f7e0'], sea:'#14665a', yields:{krill:0.7,kelp:2.2,barnacle:0.8}, hazard:'parasite', desc:'Rich kelp. Things hide in it.'},
-  {id:'vent',   name:'Vent Fields',    sky:['#f7c59f','#ffe8d6'], sea:'#7a4a2b', yields:{krill:0.8,kelp:0.6,barnacle:1.6}, hazard:'storm', desc:'Geothermal vents. Forge metal here.'},
-  {id:'storm',  name:'Storm Reach',    sky:['#5b6b8c','#a8b6cc'], sea:'#274b73', yields:{krill:1.2,kelp:1.2,barnacle:1.2}, hazard:'storm', desc:'Rich and violent. Armor matters.'},
-  {id:'reef',   name:'Parasite Reef',  sky:['#c9b8e8','#efe6ff'], sea:'#4a3a7a', yields:{krill:1.4,kelp:1.4,barnacle:2}, hazard:'parasite', desc:'Barnacle heaven. Keep tenders ready.'},
-  {id:'ruins',  name:'Sunken Ruins',   sky:['#e8d8a8','#fdf3d0'], sea:'#8a6d3b', yields:{krill:1,kelp:1,barnacle:1.4}, hazard:'skiff', desc:'Old wrecks. Rival skiffs prowl here.'},
+  {id:'shoals', name:'Calm Shoals',    sky:['#2f9fd0','#bfeaf7'], sea:'#0f6f96', sun:'#fff3b0', yields:{krill:1,kelp:1,barnacle:0.6}, hazard:'none',  desc:'Gentle water. Learn the ropes.'},
+  {id:'bloom',  name:'Krill Bloom',    sky:['#e0568f','#ffd7e6'], sea:'#1d5f8a', sun:'#ffe0ec', yields:{krill:2.2,kelp:0.7,barnacle:0.5}, hazard:'none', desc:'The sea turns pink with food.'},
+  {id:'kelp',   name:'Kelp Forest',    sky:['#3fa873','#d2f2c9'], sea:'#0b5245', sun:'#eaffd0', yields:{krill:0.7,kelp:2.2,barnacle:0.8}, hazard:'parasite', desc:'Rich kelp. Things hide in it.'},
+  {id:'vent',   name:'Vent Fields',    sky:['#d96c2e','#ffd9ae'], sea:'#5e3418', sun:'#ffb347', yields:{krill:0.8,kelp:0.6,barnacle:1.6}, hazard:'storm', desc:'Geothermal vents. Forge metal here.'},
+  {id:'storm',  name:'Storm Reach',    sky:['#33415f','#8fa3c4'], sea:'#1b3a5e', sun:'#cfd8ea', yields:{krill:1.2,kelp:1.2,barnacle:1.2}, hazard:'storm', desc:'Rich and violent. Armor matters.'},
+  {id:'reef',   name:'Parasite Reef',  sky:['#7d5fd0','#e4d7ff'], sea:'#372a63', sun:'#e6ccff', yields:{krill:1.4,kelp:1.4,barnacle:2}, hazard:'parasite', desc:'Barnacle heaven. Keep tenders ready.'},
+  {id:'ruins',  name:'Sunken Ruins',   sky:['#cf9c2e','#fbeec3'], sea:'#6e5322', sun:'#ffe9a8', yields:{krill:1,kelp:1,barnacle:1.4}, hazard:'skiff', desc:'Old wrecks. Rival skiffs prowl here.'},
 ];
 
 export const NAMES = ['Mara','Jonah','Sable','Petra','Ilya','Noor','Cas','Wren','Tomas','Asha','Bruno','Lina','Emeka','Ruth','Silas','Odette','Kofi','Mira','Hale','Ines'];

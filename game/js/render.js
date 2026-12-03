@@ -1,6 +1,22 @@
 // render.js — canvas drawing: layered sea, Leviathan cross-section, plots, colonists, fx.
-import {BIOMES, BUILDINGS, COLS, ROWS} from './state.js';
+import {BIOMES, BUILDINGS, RECIPES, RES_LABEL, COLS, ROWS, hostMax} from './state.js';
 import {biome} from './sim.js';
+
+// Skill §9.4: number labels glued onto objects — solid pill + bold text ≥13px.
+function pill(ctx, cx, y, text, fg='#fff', bg='rgba(6,34,46,.88)', size=14){
+  ctx.font=`bold ${size}px Georgia`; ctx.textAlign='center';
+  const w=ctx.measureText(text).width;
+  ctx.fillStyle=bg; ctx.beginPath(); ctx.roundRect(cx-w/2-6, y-size+2, w+12, size+7, 5); ctx.fill();
+  ctx.fillStyle=fg; ctx.fillText(text, cx, y+2);
+}
+// Compact output-rate label for a building plot (the mechanic's number, on the object).
+const RES_ICON={krill:'🦐',kelp:'🌿',barnacle:'🐚',driedKrill:'🐟',rope:'🧶',thatch:'🛖',shellPlate:'🛡️',kelpPaste:'🫙',ration:'🍲',tools:'🔧',anchorKit:'⚓'};
+const BUILD_TAG={tent:'+2 beds',brazier:'warmth',cistern:'+water',trough:'feed +15',tower:'guards'};
+function buildTag(key){
+  const r=RECIPES[key];
+  if(r){ const [ok,ov]=Object.entries(r.out)[0]; return `+${ov}${RES_ICON[ok]||''}/${r.cycle}s`; }
+  return BUILD_TAG[key]||'';
+}
 
 export function plotRect(W,H,p){
   const backY=H*0.43, rowH=H*0.085, left=W*0.04, span=W*0.68;
@@ -27,12 +43,13 @@ export function draw(ctx,W,H,s,t,selPlot){
   const sky=ctx.createLinearGradient(0,0,0,H*0.55);
   sky.addColorStop(0,b.sky[0]); sky.addColorStop(1,b.sky[1]);
   ctx.fillStyle=sky; ctx.fillRect(0,0,W,H*0.55);
-  // sun glow (dimmer in storm)
+  // sun glow (dimmer in storm) — visible light source in the biome's own colour (skill §9.2)
   const sunA=stormy?0.35:0.95;
-  const glow=ctx.createRadialGradient(W*0.85,H*0.12,4,W*0.85,H*0.12,H*0.22);
-  glow.addColorStop(0,`rgba(255,244,200,${sunA})`); glow.addColorStop(1,'rgba(255,244,200,0)');
-  ctx.fillStyle=glow; ctx.fillRect(W*0.6,0,W*0.4,H*0.4);
-  ctx.fillStyle=`rgba(255,244,200,${sunA})`; ctx.beginPath(); ctx.arc(W*0.85,H*0.12,H*0.045,0,7); ctx.fill();
+  const sunCol=b.sun||'#fff4c8';
+  const glow=ctx.createRadialGradient(W*0.85,H*0.12,4,W*0.85,H*0.12,H*0.24);
+  glow.addColorStop(0,sunCol); glow.addColorStop(1,'rgba(255,244,200,0)');
+  ctx.globalAlpha=sunA*0.75; ctx.fillStyle=glow; ctx.fillRect(W*0.6,0,W*0.4,H*0.4); ctx.globalAlpha=1;
+  ctx.globalAlpha=sunA; ctx.fillStyle=sunCol; ctx.beginPath(); ctx.arc(W*0.85,H*0.12,H*0.045,0,7); ctx.fill(); ctx.globalAlpha=1;
   // far layer: distant islands (parallax slow)
   ctx.fillStyle='rgba(20,60,70,.35)';
   for(let i=0;i<3;i++){ const ix=((i*0.37+t*0.002)%1.15-0.07)*W;
@@ -113,6 +130,9 @@ export function draw(ctx,W,H,s,t,selPlot){
   // waterline foam
   ctx.strokeStyle='rgba(255,255,255,.55)'; ctx.lineWidth=3;
   waveLine(ctx,W,H*0.72+bob,t,3,1.6,0);
+  // host vitals glued onto the body (skill §9.4): HP + armor readable in-scene,
+  // riding just above the back at the left flank (clear of DOM panels + NEXT banner)
+  pill(ctx, W*0.12, backY-28, `🐋 HP ${Math.round(s.host.health)}/${hostMax(s)} · ARMOR ${Math.round(s.host.armor)}`, s.host.health<30?'#ffb3a0':'#ffe9a8', 'rgba(6,34,46,.88)', 14);
   if(s.parasiteWarn){ const px=W*0.6,py=backY+H*0.16, pl=0.5+0.5*Math.sin(t*8);
     ctx.fillStyle=`rgba(201,79,124,${0.35+pl*0.4})`; ctx.beginPath(); ctx.ellipse(px,py,16,9,0.4,0,7); ctx.fill();
     ctx.font='900 22px Georgia'; ctx.textAlign='center'; ctx.lineWidth=5; ctx.strokeStyle='rgba(6,34,46,.92)';
@@ -133,7 +153,10 @@ export function draw(ctx,W,H,s,t,selPlot){
       const bd=BUILDINGS[p.building];
       ctx.font=`${Math.min(30,r.h*0.62)}px serif`; ctx.textAlign='center';
       ctx.fillText(bd.icon, r.x+r.w/2, r.y+r.h*0.66);
-      if((p.level||1)===2){ ctx.fillStyle='#ffd98a'; ctx.font='bold 14px Georgia'; ctx.fillText('Lv2',r.x+r.w-13,r.y+11); }
+      // production tag glued onto the building (skill §9.4) — shown while it actually runs
+      const tag=buildTag(p.building);
+      if(tag && (p.staff.length || !RECIPES[p.building])) pill(ctx, r.x+r.w/2, r.y+11, tag+((p.level||1)===2?' ·Lv2':''), '#ffe9a8', 'rgba(6,34,46,.85)', 13);
+      else if((p.level||1)===2){ ctx.fillStyle='#ffd98a'; ctx.font='bold 14px Georgia'; ctx.fillText('Lv2',r.x+r.w-13,r.y+11); }
       if(p.staff.length){ ctx.fillStyle='#ffd98a'; ctx.font='bold 14px Georgia'; ctx.fillText('👷'.repeat(p.staff.length), r.x+r.w/2, r.y+r.h-3); }
       if(p.building==='brazier'){ ctx.fillStyle='rgba(255,150,50,.25)'; ctx.beginPath(); ctx.arc(r.x+r.w/2,r.y+r.h/2,r.w*0.9,0,7); ctx.fill(); }
     } else {
@@ -150,9 +173,9 @@ export function draw(ctx,W,H,s,t,selPlot){
     const bio=s.nodes[k].bio;
     ctx.fillStyle='rgba(0,0,0,.5)'; ctx.fillRect(nx-22,ny+6,44,6);
     ctx.fillStyle= bio<15?'#e85d4f':'#7be0a3'; ctx.fillRect(nx-22,ny+6,44*bio/100,6);
-    ctx.font='bold 14px Georgia'; const nl=`${k} ×${s.harvestAssign[k]||0}`; const nw=ctx.measureText(nl).width;
-    ctx.fillStyle='rgba(6,34,46,.82)'; ctx.fillRect(nx-nw/2-5,ny+12,nw+10,17);
-    ctx.fillStyle='#fff'; ctx.fillText(nl,nx,ny+25); ctx.font='26px serif';
+    // node label: name + stock level + crew assigned (skill §9.4)
+    pill(ctx, nx, ny+24, `${RES_LABEL[k].toUpperCase()} ${Math.round(bio)}% · crew ×${s.harvestAssign[k]||0}`, bio<15?'#ffb3a0':'#fff', 'rgba(6,34,46,.85)', 13);
+    ctx.font='26px serif';
   }
 
   // colonists walking the back
