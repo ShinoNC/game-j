@@ -1,6 +1,6 @@
 // selftest.js — runSelfTests(): invariant checks over sim + save round-trip.
 import {freshState, DAY_SECONDS, ARMOR_FLOOR, HOST_REGEN, hostMax, scoreOf, unlocked, threatMul, yieldMul} from './state.js';
-import {tick, tryBuild, assignStaff, foodTotal, tryUpgrade, goalProgress, nextHint, applyLaw, steerTo, claimChest, reviveColonist, stormDamage, feedLeviathan, makeSkiff, toggleCrate, scareSkiff, doubleSavedCrates, killColonist} from './sim.js';
+import {tick, tryBuild, assignStaff, foodTotal, tryUpgrade, goalProgress, nextHint, applyLaw, steerTo, claimChest, reviveColonist, stormDamage, rollStormLevel, feedLeviathan, makeSkiff, toggleCrate, scareSkiff, doubleSavedCrates, killColonist} from './sim.js';
 import {LAWS} from './state.js';
 import {saveGame, loadGame, clearSave} from './save.js';
 
@@ -49,20 +49,20 @@ export function runSelfTests(){
     // --- MiMo round 2 threat model: dmg = mult × max(6, 40+8ng−armor), Lv1 floored 7, cap ≤3d surplus ---
     const s4=freshState(31337); s4.host.armor=60; s4.host.health=90; s4.storm={t:0.05,level:1};
     tick(s4,0.1);
-    ok('r2 storm Lv1 dmg=7 at armor 60', Math.round(s4.host.health)===83);
+    ok('r3 storm Lv1 dmg=8 at armor 60 (floor 8)', Math.round(s4.host.health)===82);
     const s5=freshState(31338); s5.host.armor=ARMOR_FLOOR; s5.host.health=90; s5.storm={t:0.05,level:1};
     tick(s5,0.1);
     ok('r2 storm capped at 3d surplus (19 HP)', Math.round(s5.host.health)===90-19);
     ok('armor never below floor', s5.host.armor>=ARMOR_FLOOR);
     // NG scaling: base 40+8ng, threat +20%/ng, yields +30%/ng
     const ngS=freshState(5,2); ngS.host.armor=60;
-    ok('r2 NG2 storm base uses 40+16', stormDamage(ngS,2)===Math.min(Math.round(1.5*Math.max(6,56-60)), Math.floor(3*12.8/2)));
+    ok('r3 NG2 storm base uses 40+16, cap from NG-scaled surplus seed', stormDamage(ngS,2)===Math.min(Math.round(1.5*Math.max(6,56-60)), Math.floor(3*12.8*1.76/2)));
     ok('r2 threatMul NG2 = 1.4', Math.abs(threatMul(ngS)-1.4)<1e-9);
-    ok('r2 yieldMul NG2 = 1.6', Math.abs(yieldMul(ngS)-1.6)<1e-9);
-    // Lv1 7–8 dmg ≈ 1.15 days surplus at default surplus 12.8 (heal cost 2 food/HP)
+    ok('r3 yieldMul NG2 = 1.76', Math.abs(yieldMul(ngS)-1.76)<1e-9);
+    // Lv1 8 dmg ≈ 1.15 days surplus at default surplus 12.8 (heal cost 2 food/HP)
     const sD=freshState(6); sD.host.armor=60;
     const d1=stormDamage(sD,1);
-    ok('r2 Lv1 dmg 7-8', d1>=7&&d1<=8);
+    ok('r3 Lv1 dmg 8', d1===8);
     ok('r2 Lv1 ≈1.15d surplus', Math.abs(d1*2/12.8-1.15)<0.2);
     // first storm not before day 4: maybeEvent gate (day 1-3 storm biome, many rolls → no storm)
     const sE=freshState(7); sE.biomeIdx=4; sE.day=2; sE.dayT=DAY_SECONDS-0.05;
@@ -72,7 +72,7 @@ export function runSelfTests(){
     const sF=freshState(8); sF.host.armor=40; sF.dayT=DAY_SECONDS-0.05; tick(sF,0.1);
     ok('r2 barnacle +2 armor/day', Math.round(sF.host.armor)===42);
     // feed diminishing: 3 full (+15) then +8; growth locked <50%
-    const sG=freshState(9); sG.res.ration=100; sG.host.health=90; sG.host.growth=0;
+    const sG=freshState(9); sG.res.ration=100; sG.host.health=90; sG.host.growth=0; sG.host.armor=50; // ≤55: no overgrowth penalty
     feedLeviathan(sG); feedLeviathan(sG); feedLeviathan(sG);
     const gAfter3=sG.host.growth; feedLeviathan(sG);
     ok('r2 feed diminishing 15,15,15,8', gAfter3===45 && sG.host.growth===53);
@@ -132,6 +132,28 @@ export function runSelfTests(){
     const s13=freshState(141); s13.nextBiomes=[1,2]; s13.res.ration=20;
     const landed=steerTo(s13,1,true);
     ok('steer lands on previewed biome', landed===1||landed===2);
+    // --- MiMo round 3 ---
+    // cap = 3 × current surplus (not flat): NG2 surplus 24.9 → cap 37, Lv3 at armor 45 uncapped (22)
+    const sR3=freshState(2026,2); sR3.host.armor=45; sR3.surplusPerDay=24.9;
+    ok('r3 cap scales with surplus (NG2 Lv3=22, cap 37)', stormDamage(sR3,3)===22);
+    const sR3b=freshState(2027,2); sR3b.host.armor=12; sR3b.surplusPerDay=24.9;
+    ok('r3 cap binds at armor floor (37)', stormDamage(sR3b,3)===37);
+    // level distribution NG2 = 30/45/25 (seeded rng, 4000 rolls, ±4%)
+    let sd=987654321; const rng=()=>{ sd=(sd*1103515245+12345)%2147483648; return sd/2147483648; };
+    const counts=[0,0,0]; for(let i=0;i<4000;i++) counts[rollStormLevel(sR3,rng)-1]++;
+    ok('r3 NG2 level dist ≈30/45/25', Math.abs(counts[0]/40-30)<4 && Math.abs(counts[1]/40-45)<4 && Math.abs(counts[2]/40-25)<4);
+    // overgrowth penalty: armor >55 → growth ×0.9
+    const sOv=freshState(31); sOv.res.ration=100; sOv.host.health=90; sOv.host.armor=60; sOv.host.growth=0;
+    feedLeviathan(sOv);
+    ok('r3 overgrowth penalty (armor 60 → growth 13.5)', Math.abs(sOv.host.growth-13.5)<1e-9);
+    const sOv2=freshState(32); sOv2.res.ration=100; sOv2.host.health=90; sOv2.host.armor=50; sOv2.host.growth=0;
+    feedLeviathan(sOv2);
+    ok('r3 no penalty at armor 50 (growth 15)', sOv2.host.growth===15);
+    // economy instrumentation counters
+    ok('r3 feedFood tracked', (sOv.stats.feedFood||0)===30);
+    ok('r3 stats counters exist', sOv.stats.growthLockDays===0 && sOv.stats.skiffFood===0);
+    // NG+ ceremony overlay present in DOM
+    ok('r3 ceremony overlay exists', typeof document!=='undefined' && !!document.getElementById('ceremony'));
   }catch(e){ out.push({name:'exception: '+e.message, pass:false}); }
   const pass=out.filter(x=>x.pass).length;
   console.log(`[selftest] ${pass}/${out.length} pass`, out);

@@ -1,5 +1,8 @@
 // state.js — constants + fresh game state for Leviathan's Wake.
-export const VERSION = 5;
+// TODO(CrazyGames SDK, at registration): read `locale` from SDK system info and
+// localize strings; fallback is English ('en'). All shipped text is English-only.
+export const LOCALE = 'en';
+export const VERSION = 6;
 export const DAY_SECONDS = 105;         // 1 game day at x1 (MiMo round 1)
 export const BIOME_DAYS = 4;            // 4 days per biome
 export const COLS = 10, ROWS = 2;       // plots along the back
@@ -13,14 +16,17 @@ export const STORM_TELEGRAPH = 20;      // seconds of warning before a storm hit
 export const PARASITE_TELEGRAPH = 20;   // seconds of warning before a parasite latches
 export const HOOKS_AFTER = 180;         // no ad hooks in the first 180s of play
 export const FIRST_STORM_DAY = 4;       // MiMo r2: no storm before day 4
-export const STORM_CAP_DAYS = 3;        // MiMo r2: one storm ≤ 3 days of food surplus (in heal cost)
+export const STORM_CAP_DAYS = 3;        // MiMo r2/r3: one storm ≤ 3 days of CURRENT surplus (recalc daily from EMA, heal cost 2 food/HP)
+// MiMo r3: storm level distribution shifts with NG (late/NG-high: Lv1 30% / Lv2 45% / Lv3 25%)
+export function stormLevelDist(ng){ return ng>=2 ? [0.30,0.45,0.25] : ng===1 ? [0.45,0.35,0.20] : [0.60,0.30,0.10]; }
+export const OVERGROWTH_ARMOR = 55;     // MiMo r3: armor above this slows growth 10% (anti camp-armor)
 export const FEED_FULL_PER_DAY = 3;     // MiMo r2: first 3 feeds/day heal full, then diminishing
 export const FEED_HEAL = 15, FEED_HEAL_DIM = 8;
 export const SCARE_COST = 25, SCARE_CHANCE = 0.6;  // skiff scare-off: 25 food, 60%
 export const SKIFF_CRATES = 5, SKIFF_SAVE_BASE = 2; // cargo choice: save 2 of 5 crates
 export function hostMax(s){ return HOST_MAX_BASE + 30*(s.ng||0); }
 export function threatMul(s){ return 1 + 0.2*(s.ng||0); }  // NG+ threat +20%/level
-export function yieldMul(s){ return 1 + 0.3*(s.ng||0); }   // NG+ yields +30%/level (was +50%)
+export function yieldMul(s){ return 1 + 0.38*(s.ng||0); }  // NG+ yields +38%/level (MiMo r3: tuned so measured net yield lands +25–30%/ng)
 export function healthFrac(s){ return s.host.health / hostMax(s); }
 export function scoreOf(s){ return (s.visited||[0]).length*1000 + Math.round(s.host.health)*10 + s.day; }
 
@@ -124,11 +130,13 @@ export function freshState(seed, ng=0){
     feed:[], event:null, parasite:null, parasiteWarn:null, stormWarn:0, storm:null, lastStormDay:-9, skiff:null,
     hooks:{depthCharge:0, song:0, foodCrate:0, warmFront:0, revive:0, doubleChest:0, midgame:0},
     reviveDay:0, lastDead:null, epitaph:null,
-    feedsToday:0, surplusPerDay:12.8, _foodAtDayStart:6, _foodEatenToday:0, forcedDriftDay:0,
+    // MiMo r3: surplus EMA seed scales with NG yields so the storm cap is never flat across NG
+    feedsToday:0, surplusPerDay:12.8*(1+0.38*ng), _foodAtDayStart:6, _foodEatenToday:0, forcedDriftDay:0,
     laws:[], lawChoice:null, visited:[0], won:false,
     schoolT:0, wreckT:0, bigStormWarn:0,
     goal:null, goalDay:0, tut:0, fx:[], chapter:null, chest:null, away:null,
-    stats:{harvested:0,produced:0,biomes:0,storms:0,skiffs:0,parasites:0,feeds:0,builds:0,dives:0},
+    // MiMo r3 economy instrumentation: growthLockDays / feedFood / skiffFood explain NG+ yield gaps
+    stats:{harvested:0,produced:0,biomes:0,storms:0,skiffs:0,parasites:0,feeds:0,builds:0,dives:0,growthLockDays:0,feedFood:0,skiffFood:0},
     summary:null, over:false, daily:false,
   };
 }

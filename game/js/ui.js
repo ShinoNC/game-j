@@ -52,7 +52,7 @@ export function refreshHud(s){
   const ch=document.getElementById('chapter');
   if(ch){ if(s.chapter){ ch.style.display='flex'; document.getElementById('chName').textContent=s.chapter.name.toUpperCase(); } else ch.style.display='none'; }
   const tt=document.getElementById('tut');
-  if(tt){ const steps=['1️⃣ TAP the 🐚 Barnacle node (right side) to scrape building material.','2️⃣ TAP "Feed Host" in the bottom bar (or tap the beast) — a fed host grows new land!'];
+  if(tt){ const steps=['1️⃣ TAP the 🐚 Barnacle node (right side) — or press + on Barnacle in the side panel — to scrape building material.','2️⃣ TAP "Feed Host" in the bottom bar (or tap the beast) — a fed host grows new land!'];
     if((s.tut||0)<2){ tt.style.display='block'; tt.innerHTML='TUTORIAL '+steps[s.tut||0]+' <button id="tutSkip" style="font-size:14px;padding:2px 8px">Skip</button>';
       const sk=document.getElementById('tutSkip'); if(sk) sk.onclick=()=>{ s.tut=2; }; }
     else tt.style.display='none'; }

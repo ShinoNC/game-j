@@ -21,7 +21,7 @@ export function staged(n){
   // MiMo r2 / CG thumbnail: action frame — cross-section colony + storm telegraph (shot 1 = store thumbnail)
   if(n===1){ const s=base(101); s.biomeIdx=4; s.storm={t:12,level:2}; s.schoolT=0; log(s,'⛈️ Storm Lv2 approaching — 20s! Armor up!'); log(s,'Storm Reach — full colony on the beast, storm closing in.'); return {s, sel:3, freeze:true}; }
   if(n===2){ const s=base(202); s.biomeIdx=4; s.host.health=41; s.storm={t:14,level:2}; log(s,'⛈️ Storm Lv2 approaching — 20s!');
-    s.res.ration=3; s.res.driedKrill=4; log(s,'⛈️ Storm! Host takes 0 damage (armor held).'); log(s,'🪱 Parasite latched on!'); return {s, sel:-1, freeze:true}; }
+    s.res.ration=3; s.res.driedKrill=4; log(s,'⛈️ Storm! Host takes 8 damage (armor floor holds).'); log(s,'🪱 Parasite latched on!'); return {s, sel:-1, freeze:true}; }
   if(n===3){ const s=base(303); s.biomeIdx=2; s.visited=[0,1,2,3,4,6];
     s.plots.forEach((p,i)=>{ if(i<14) p.unlocked=true; });
     tryBuild(s,8,'vat'); tryBuild(s,9,'anchor'); tryBuild(s,10,'tower'); tryBuild(s,11,'tent');

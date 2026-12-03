@@ -20,10 +20,26 @@ let S=null, selPlot=-1, selType=null, t=0, lastSave=0, started=false;
 function startGame(seed, daily, ng=0){
   S=freshState(seed, ng); S.daily=!!daily;
   if(daily){ S.biomeIdx=seed%7; log(S,'📅 Daily Migration — same sea for every captain today.'); }
-  if(ng) log(S,`🔁 New Game+${ng}: host max ${100+30*ng}, armor ${60+15*ng}, yields +${30*ng}%, threat +${20*ng}%.`);
+  if(ng) log(S,`🔁 New Game+${ng}: host max ${100+30*ng}, armor ${60+15*ng}, yields +${38*ng}%, threat +${20*ng}%.`);
   document.getElementById('title').style.display='none';
   started=true; chord();
   log(S,'Welcome aboard the Leviathan. Feed your crew — and the beast.');
+  if(ng>0) showCeremony(ng);
+}
+// MiMo r3: NG+ ceremony — 4s "the Leviathan grows" with counting stats, then fades into play.
+function showCeremony(ng){
+  const el=document.getElementById('ceremony'); if(!el) return;
+  document.getElementById('ceSub').textContent='NEW GAME+'+ng+' — A BIGGER BEAST, A HARDER SEA';
+  const statsEl=document.getElementById('ceStats');
+  const targets=[['HOST MAX',100+30*ng],['ARMOR',60+15*ng],['YIELDS %',30*ng],['THREAT %',20*ng]];
+  el.style.display='flex'; fanfare();
+  const t0=performance.now();
+  const iv=setInterval(()=>{
+    const k=Math.min(1,(performance.now()-t0)/2600);
+    statsEl.innerHTML=targets.map(([label,v])=>`${label} <b>${Math.round(v*k)}</b>`).join(' &nbsp;·&nbsp; ');
+    if(k>=1) clearInterval(iv);
+  },50);
+  setTimeout(()=>{ el.style.display='none'; },4200);
 }
 function dailySeed(){ const d=new Date(); return +(d.getFullYear()+''+(d.getMonth()+1)+''+d.getDate()); }
 function bestScore(seed){ try{ return +localStorage.getItem('lw-best-'+seed)||null; }catch(e){ return null; } }
@@ -91,7 +107,7 @@ const cb={
   staff:d=>{ assignStaff(S,selPlot,d); blip(650,.05); if(d>0&&(S.tut||0)===1) S.tut=2; if(d>0&&(S.tut||0)===2&&S.plots[selPlot]&&S.plots[selPlot].building==='trough') S.tut=3; },
   upgrade:()=>{ if(tryUpgrade(S,selPlot)){ chord(); S.stats.builds=(S.stats.builds||0)+1; } else blip(180,.15,'square'); },
   demolish:()=>{ demolish(S,selPlot); blip(300,.1); },
-  harvest:(k,d)=>{ S.harvestAssign[k]=Math.max(0,Math.min(6,(S.harvestAssign[k]||0)+d)); blip(650,.05); },
+  harvest:(k,d)=>{ S.harvestAssign[k]=Math.max(0,Math.min(6,(S.harvestAssign[k]||0)+d)); blip(650,.05); if(k==='barnacle'&&d>0&&(S.tut||0)===0) S.tut=1; }, // onboarding step 1 also via side panel (node can sit under panels)
   crate:idx=>{ if(toggleCrate(S,idx)) blip(700,.06); else blip(180,.12,'square'); },
   scare:()=>{ if(scareSkiff(S)) chord(); else blip(180,.12,'square'); },
   job:(id,job)=>{ setJob(S,id,job); blip(650,.05); },

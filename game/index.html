@@ -62,6 +62,15 @@
   .rcard b{display:block;font-size:14px;color:#ffd98a;}
   .rcard select{width:100%;font-size:14px;margin-top:3px;}
   #adfake{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.85);z-index:20;color:#fff;font-size:22px;font-weight:700;text-align:center;}
+  /* MiMo r3: NG+ ceremony — the Leviathan grows (3–5s) */
+  #ceremony{position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;background:radial-gradient(ellipse at center,rgba(20,90,80,.55),rgba(3,18,26,.88));z-index:15;text-align:center;pointer-events:none;}
+  #ceremony .ce-beast{font-size:120px;line-height:1;animation:ceGrow 4s ease-out forwards;filter:drop-shadow(0 0 24px rgba(155,232,216,.6));}
+  @keyframes ceGrow{0%{transform:scale(.55) rotate(-4deg);opacity:.4}55%{transform:scale(1.25) rotate(2deg);opacity:1}100%{transform:scale(1.6) rotate(0deg);opacity:1}}
+  #ceremony .ce-title{font-size:44px;color:#ffd98a;font-weight:900;letter-spacing:3px;text-shadow:3px 3px 0 #06222e;margin-top:6px;animation:ceFade 4s ease-out forwards;}
+  #ceremony .ce-sub{font-size:17px;color:#9fe8d8;font-weight:700;letter-spacing:2px;margin-top:4px;}
+  #ceremony .ce-stats{font-size:20px;color:#f4ecd8;font-weight:700;margin-top:14px;line-height:1.6;}
+  #ceremony .ce-stats b{color:#ffd98a;font-size:26px;}
+  @keyframes ceFade{0%{opacity:0}25%{opacity:1}85%{opacity:1}100%{opacity:.92}}
   @media (max-width:900px){
     #side{width:220px;font-size:14px;max-height:calc(100% - 300px);}
     #feed{width:220px;}
@@ -99,6 +108,7 @@
   <div id="bottombar"></div>
   <div id="chapter"><div class="ch-small">CHAPTER</div><div class="ch-name" id="chName"></div></div>
   <div id="epitaph"><div class="ep-name" id="epName"></div><div class="ep-cause" id="epCause"></div><div class="ep-words" id="epWords"></div></div>
+  <div id="ceremony"><div class="ce-beast">🐋</div><div class="ce-title">THE LEVIATHAN GROWS</div><div class="ce-sub" id="ceSub">NEW GAME+</div><div class="ce-stats" id="ceStats"></div></div>
   <div id="adfake"><div>📺 AD (simulated)<br><span style="font-size:14px">CrazyGames midgame placement</span></div></div>
   <div class="panel" id="buildmenu"><h3>BUILD — click a plot on the back</h3><div class="brow" id="buildbtns"></div></div>
   <div class="panel" id="side"><h3 id="sideTitle">COLONY</h3><div id="sideBody"></div></div>

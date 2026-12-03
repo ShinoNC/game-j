@@ -1,5 +1,5 @@
 // sim.js — simulation tick for Leviathan's Wake (separate from render).
-import {BIOMES, BUILDINGS, RECIPES, DAY_SECONDS, BIOME_DAYS, GROWTH_PER_ZONE, NAMES, TRAITS, LAWS, FINAL_SEA, HOST_REGEN, ARMOR_FLOOR, STORM_TELEGRAPH, PARASITE_TELEGRAPH, hostMax, scoreOf, unlocked, threatMul, yieldMul, healthFrac, FIRST_STORM_DAY, STORM_CAP_DAYS, FEED_FULL_PER_DAY, FEED_HEAL, FEED_HEAL_DIM, SCARE_COST, SCARE_CHANCE, SKIFF_CRATES, SKIFF_SAVE_BASE} from './state.js';
+import {BIOMES, BUILDINGS, RECIPES, DAY_SECONDS, BIOME_DAYS, GROWTH_PER_ZONE, NAMES, TRAITS, LAWS, FINAL_SEA, HOST_REGEN, ARMOR_FLOOR, STORM_TELEGRAPH, PARASITE_TELEGRAPH, hostMax, scoreOf, unlocked, threatMul, yieldMul, healthFrac, FIRST_STORM_DAY, STORM_CAP_DAYS, stormLevelDist, OVERGROWTH_ARMOR, FEED_FULL_PER_DAY, FEED_HEAL, FEED_HEAL_DIM, SCARE_COST, SCARE_CHANCE, SKIFF_CRATES, SKIFF_SAVE_BASE} from './state.js';
 export {scoreOf};
 
 export function biome(s){ return BIOMES[s.biomeIdx]; }
@@ -19,16 +19,22 @@ export function speedMul(s,c){
   if(healthFrac(s)<0.25) m*=0.8;
   return m;
 }
-// MiMo r2 threat model: dmg = mult(1/1.5/2) × max(6, 40 + 8×ng − armor), Lv1 floored to 7 (target 7–8),
-// capped so heal cost (2 food/HP) ≤ 3 days of measured food surplus.
+// MiMo r2 threat model: dmg = mult(1/1.5/2) × max(6, 40 + 8×ng − armor), Lv1 floored to 7 (target 7–8).
+// MiMo r3: cap = STORM_CAP_DAYS × CURRENT surplus (EMA recalculated at every day end, heal cost
+// 2 food/HP) — never a flat number; the EMA seed scales with NG yields (see freshState).
 export function stormDamage(s, level){
   const mult=[1,1.5,2][(level||1)-1]||1;
   const base=Math.max(6, 40 + 8*(s.ng||0) - Math.round(s.host.armor));
   let dmg=Math.round(mult*base);
-  if((level||1)===1) dmg=Math.max(7,dmg);
-  const surplus=Math.max(4, s.surplusPerDay||12.8);
+  if((level||1)===1) dmg=Math.max(8,dmg); // MiMo r3: floor 8 (was 7) — real surplus runs 18–22/day, keeps Lv1 ≈1 day of surplus
+  const surplus=Math.max(4, s.surplusPerDay||12.8*yieldMul(s));
   const cap=Math.max(7, Math.floor(STORM_CAP_DAYS*surplus/2));
   return Math.min(dmg, cap);
+}
+// MiMo r3: storm level rolled from the NG-weighted distribution (NG2+: 30/45/25).
+export function rollStormLevel(s, rng=Math.random){
+  const d=stormLevelDist(s.ng||0), r=rng();
+  return r<d[0]?1 : r<d[0]+d[1]?2 : 3;
 }
 export function surplusPerDay(s){ return s.surplusPerDay||12.8; }
 const LAST_WORDS=['"Feed the beast. It remembers kindness."','"The sea was calm at the end."','"Tell the crew: keep the racks full."','"I heard the Leviathan sing once."','"Hold fast. The Wake goes on."','"Salt and stars — that was enough."'];
@@ -87,6 +93,7 @@ export function feedLeviathan(s){
   s.feedsToday=(s.feedsToday||0)+1;
   const heal=s.feedsToday<=FEED_FULL_PER_DAY?FEED_HEAL:FEED_HEAL_DIM;
   s._foodEatenToday=(s._foodEatenToday||0)+30;
+  s.stats.feedFood=(s.stats.feedFood||0)+30; // MiMo r3 economy instrumentation
   const fracBefore=healthFrac(s);
   s.host.health=Math.min(hostMax(s),s.host.health+heal);
   s.stats.feeds=(s.stats.feeds||0)+1; fx(s,'feed',`🐋 +${heal} health`);
@@ -94,7 +101,8 @@ export function feedLeviathan(s){
   if(fracBefore<0.5){
     log(s,'🔒 Growth locked — host below 50% health. Feed it back up first.');
   } else {
-    s.host.growth+=heal;
+    // MiMo r3 overgrowth penalty: camping armor >55 slows growth 10% (barnacle must be harvested)
+    s.host.growth+=heal*(s.host.armor>OVERGROWTH_ARMOR?0.9:1);
     if(s.host.growth>=GROWTH_PER_ZONE){
       s.host.growth-=GROWTH_PER_ZONE;
       const locked=s.plots.find(p=>!p.unlocked);
@@ -128,7 +136,8 @@ export function tick(s, dt){
       s.host.health=Math.max(0,s.host.health-gdt*0.15); // overharvest hurts the host
       if(!s._ohWarn||s.day>s._ohWarn){ s._ohWarn=s.day; log(s,`⚠️ ${kind} depleted — overharvesting wounds the Leviathan!`); }
     }
-    node.bio=Math.min(100,node.bio+gdt*0.25*(b.yields[kind]||1));
+    // MiMo r3: node regen scales with NG yields too (else bio cap eats the whole NG+ bonus)
+    node.bio=Math.min(100,node.bio+gdt*0.25*(b.yields[kind]||1)*ngMul);
   }
   // MiMo r2: barnacle regrows +2 armor/day (applied at day end; Closed Nets 3×)
   s.host.armor=Math.max(ARMOR_FLOOR,s.host.armor);
@@ -140,7 +149,8 @@ export function tick(s, dt){
     const r=RECIPES[p.building]; if(!r) continue;
     if(r.needsBiome && b.id!==r.needsBiome) continue;
     const staffEff = p.staff.reduce((a,id)=>{ const c=s.colonists.find(x=>x.id===id); return a+(c?effOf(c, c.job)*speedMul(s,c):1); },0)/Math.max(1,p.staff.length);
-    p.progress += gdt * (s.res.tools>0?1.4:1) * ((p.level||1)===2?1.6:1) * staffEff * (hasLaw(s,'fullBellies')?1.2:1);
+    // MiMo r3: NG+ yield bonus also speeds production (processed food was the NG+ bottleneck)
+    p.progress += gdt * (s.res.tools>0?1.4:1) * ((p.level||1)===2?1.6:1) * staffEff * (hasLaw(s,'fullBellies')?1.2:1) * ngMul;
     if(p.progress>=r.cycle){
       p.progress=0;
       if(canAfford(s,r.in)){ pay(s,r.in); for(const k in r.out){s.res[k]+=r.out[k]; s.stats.produced+=r.out[k]; fx(s,'prod','+'+r.out[k]+' '+k, s.plots.indexOf(p));}
@@ -228,7 +238,8 @@ export function tick(s, dt){
         steal=Math.min(steal, stock*0.25);
         let taken=0;
         for(const k of stockKeys){ if(stock<=0) break; const take=Math.min(s.res[k]*unsavedFrac, steal*(s.res[k]/stock)); s.res[k]-=take; taken+=take; }
-        s.stats.skiffs++; log(s,`🏴‍☠️ Skiff looted ${Math.round(taken)} goods from ${SKIFF_CRATES-saved.size} unsaved crates (saved ${saved.size}/${SKIFF_CRATES}, loss capped ≤25% stock)!`);
+        s.stats.skiffs++; s.stats.skiffFood=(s.stats.skiffFood||0)+Math.round(taken); // MiMo r3 instrumentation
+        log(s,`🏴‍☠️ Skiff looted ${Math.round(taken)} goods from ${SKIFF_CRATES-saved.size} unsaved crates (saved ${saved.size}/${SKIFF_CRATES}, loss capped ≤25% stock)!`);
       }
     }
   }
@@ -252,6 +263,7 @@ export function tick(s, dt){
     const netFood=(foodTotal(s)-(s._foodAtDayStart||0))+(s._foodEatenToday||0);
     if(netFood>0) s.surplusPerDay=(s.surplusPerDay||12.8)*0.5+netFood*0.5;
     s._foodAtDayStart=foodTotal(s); s._foodEatenToday=0; s.feedsToday=0;
+    if(healthFrac(s)<0.5) s.stats.growthLockDays=(s.stats.growthLockDays||0)+1; // MiMo r3 instrumentation
     // MiMo r2: barnacle regrows +2 armor/day (Closed Nets 3×)
     s.host.armor=Math.min(100, s.host.armor + 2*(hasLaw(s,'closedNets')?3:1));
     s.host.health=Math.min(hostMax(s), s.host.health+HOST_REGEN); // +2/day regen
@@ -316,7 +328,7 @@ function maybeEvent(s,b){
   if(b.hazard==='storm' && s.day>=FIRST_STORM_DAY && !s.storm && s.day-(s.lastStormDay??-9)>=2){
     if(s.bigStormWarn){ s.bigStormWarn=0; s.storm={t:STORM_TELEGRAPH, level:3}; log(s,'🌪️ GREAT STORM (Lv3) approaching — 20s! Armor up!'); return; }
     if(r<0.36*tm){ s.bigStormWarn=1; log(s,'🌪️ A GREAT STORM is coming tomorrow — armor and Anchor Kits ready!'); return; }
-    if(r<0.55*tm){ const level=b.id==='storm'?(r<0.42?1:r<0.5?2:3):1; s.storm={t:STORM_TELEGRAPH, level}; log(s,`⛈️ Storm Lv${level} approaching — 20s!`); return; }
+    if(r<0.55*tm){ const level=b.id==='storm'?rollStormLevel(s):1; s.storm={t:STORM_TELEGRAPH, level}; log(s,`⛈️ Storm Lv${level} approaching — 20s!`); return; }
   }
   if(b.hazard==='parasite' && r<0.4*tm && !s.parasite && !s.parasiteWarn){
     s.parasiteWarn={t:PARASITE_TELEGRAPH}; log(s,'🪱 Something moves in the kelp… a parasite approaches (20s)! Assign a Tender!');
